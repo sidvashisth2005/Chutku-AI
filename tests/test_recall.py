@@ -125,3 +125,55 @@ class RecallTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PartialIsNotDoneTests(unittest.TestCase):
+    """2026-12-14: the morning brief replied "Check the weather: not done (No internet ...)" and was logged "done"."""
+
+    def session(self, *steps):
+        from chutku.agent_loop import AgentSession
+        session = AgentSession("aaj ka weather, news aur meri reminders batao", mode="owner")
+        session.steps = [{"arguments": {}, "observation": "{}", **step} for step in steps]
+        return session
+
+    def test_a_failed_lookup_makes_the_turn_partial(self):
+        session = self.session({"tool": "system.get_time", "state": "COMPLETED", "purpose": "Tell the time"},
+                               {"tool": "web.weather", "state": "FAILED", "purpose": "Check the weather",
+                                "lookup_failed": True},
+                               {"tool": "reminder.list", "state": "COMPLETED", "purpose": "List reminders"})
+        self.assertEqual(session.unmet(), ["Check the weather"])
+        snapshot = {**session.snapshot(), "status": "done", "reply": "Check the weather: not done."}
+        with tempfile.TemporaryDirectory() as temp:
+            recall.log_session(snapshot, base=temp)
+            row = json.loads((Path(temp) / "data" / "conversations.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual(row["status"], "partial")
+
+    def test_a_retried_lookup_that_worked_is_done(self):
+        session = self.session({"tool": "web.weather", "state": "FAILED", "purpose": "Weather", "lookup_failed": True},
+                               {"tool": "web.weather", "state": "COMPLETED", "purpose": "Weather again"})
+        self.assertEqual(session.unmet(), [])
+
+    def test_no_step_completed_means_nothing_was_done(self):
+        session = self.session({"tool": "apps.launch", "state": "FAILED", "purpose": "Open WhatsApp"})
+        self.assertEqual(session.unmet(), ["Open WhatsApp"])
+
+    def test_a_pure_answer_is_done(self):
+        self.assertEqual(self.session().unmet(), [])
+
+
+class VoiceTimingTests(unittest.TestCase):
+    def test_each_voice_turn_gets_its_own_time_and_seconds(self):
+        transcript = [("you", "WhatsApp kholo"), ("chutku", "Khol rahi hoon."), ("you", "UB ki chat kholo"),
+                      ("chutku", "Khul gayi.")]
+        times = [[100.0, 101.0], [102.5, 103.0], [200.0, 201.0], [201.4, 202.0]]
+        with tempfile.TemporaryDirectory() as temp:
+            recall.log_voice(transcript, base=temp, times=times)
+            rows = [json.loads(line) for line in
+                    (Path(temp) / "data" / "conversations.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([(r["at"], r["seconds"]) for r in rows], [(101.0, 1.5), (201.0, 0.4)])
+
+    def test_without_times_it_logs_as_before(self):
+        with tempfile.TemporaryDirectory() as temp:
+            recall.log_voice([("you", "WhatsApp kholo"), ("chutku", "Khol rahi hoon.")], base=temp)
+            row = json.loads((Path(temp) / "data" / "conversations.jsonl").read_text(encoding="utf-8"))
+        self.assertNotIn("seconds", row)

@@ -836,6 +836,7 @@ class AgentSession:
         self.id = secrets.token_urlsafe(18)
         self.goal = goal.strip()
         self.origin = origin
+        self.scheduled = False    # started by an automation (scheduled.watch), not by the owner just now
         self.context = dict(context or {})
         if not _BUILD_HINT.search(self.goal):
             self.context.pop("projects_folder", None)  # otherwise "folder banao" drifts into ChutkuProjects
@@ -942,14 +943,24 @@ class AgentSession:
             view.insert(0, {"earlier": _summarize_steps(list(reversed(collapsed)))})
         return view
 
+    def unmet(self):
+        """Parts of the request that did not happen (2026-12-14: the morning brief said "Check the weather: not done"
+        and was logged "done" every day): a failed lookup no later step of the same tool redid, or, when no step
+        completed at all, every step's purpose. Empty for a fully done request or a pure answer."""
+        steps = self.steps
+        if steps and not any(s["state"] == "COMPLETED" for s in steps):
+            return [s.get("purpose") or s["tool"] for s in steps]
+        return [s.get("purpose") or s["tool"] for i, s in enumerate(steps) if s.get("lookup_failed")
+                and not any(t["tool"] == s["tool"] and t["state"] == "COMPLETED" for t in steps[i + 1:])]
+
     def snapshot(self):
         with self.lock:
             return deepcopy({
-                "id": self.id, "goal": self.goal, "mode": self.mode, "origin": self.origin,
+                "id": self.id, "goal": self.goal, "mode": self.mode, "origin": self.origin, "scheduled": self.scheduled,
                 "status": self.status, "reply": self.reply, "declared_plan": self.declared_plan,
                 "steps": [{k: v for k, v in s.items() if k != "observation"} for s in self.steps],
                 "queued": self.queue, "tainted": self.tainted, "suspicious": self.suspicious, "speaker_verified": self.speaker_verified, "rounds": self.rounds,
-                "planners": self.planners, "context_chars": self.context_sizes(),
+                "planners": self.planners, "context_chars": self.context_sizes(), "unmet": self.unmet(),
                 "seconds": round(time.monotonic() - self.created, 2), "asks": self.asks,
                 "pending": None if self.pending is None else {
                     "step": self.pending["step"], "approval": {

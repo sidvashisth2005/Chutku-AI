@@ -13,9 +13,12 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from chutku import recall  # noqa: E402
+
 COMPLAINT = re.compile(r"\b(?:galat|wrong|nahi hua|not working|kaam nahi|bakwas|ye nahi|yeh nahi|not this|"
                        r"phir se|dobara|again|kyu nahi|why didn'?t)\b", re.I)
-FAILED = {"failed", "cancelled", "stopped"}
+FAILED = {"failed", "cancelled", "stopped", "partial"}   # partial: some part of the request was not done
 TEST_AREAS = re.compile(r"Chutku(?:Scratch|Practice)", re.I)
 
 # A spoken line that promises PC work ("kar rahi hoon", "bhej dungi", "ho gaya"). In a voice conversation such a line
@@ -129,8 +132,13 @@ def _jsonl(path):
 def score(base, days=7, now=None):
     now = now or datetime.now(timezone.utc)
     since = now - timedelta(days=days)
-    turns = [r for r in _jsonl(base / "data" / "conversations.jsonl")
-             if r.get("origin") != "script" and datetime.fromtimestamp(r.get("at", 0), timezone.utc) >= since]
+    recent = [r for r in _jsonl(base / "data" / "conversations.jsonl")
+              if datetime.fromtimestamp(r.get("at", 0), timezone.utc) >= since]
+    # Only the owner's own turns. Automations (daily "open whatsapp", the morning brief) and scripts are not use: until
+    # 2026-12-14 they were counted, and the scoreboard said 100% while the owner had stopped using Chutku.
+    automations = recall.automation_goals(base)
+    turns = [r for r in recent if recall.owner_turn(r, automations)]
+    automated = [r for r in recent if r.get("origin") != "script" and not recall.owner_turn(r, automations)]
     actions = [r for r in turns if r.get("status") != "said"]          # "said" = chat in a voice conversation
     failed = sum(r.get("status") in FAILED for r in actions)
     clarify = sum(r.get("status") == "clarify" for r in actions)
@@ -143,6 +151,7 @@ def score(base, days=7, now=None):
     hangs = [p.name for p in (base / "data" / "logs").glob("hang-*.txt")
              if datetime.fromtimestamp(p.stat().st_mtime, timezone.utc) >= since]
     timed = sorted(r["seconds"] for r in actions if isinstance(r.get("seconds"), (int, float)))
+    voiced = sorted(r["seconds"] for r in turns if r.get("status") == "said" and isinstance(r.get("seconds"), (int, float)))
     waited = sum(max(0.0, s - 5.0) / 5.0 for s in timed)
     lies, lie_examples = unbacked_promises(turns)
     tails = sum(bool(TAIL.search(r.get("reply") or "")) for r in turns)
@@ -161,10 +170,14 @@ def score(base, days=7, now=None):
 
     def pct(q):
         return round(timed[min(len(timed) - 1, int(len(timed) * q))], 1) if timed else None
+    last_owner = max((r.get("at", 0) for r in turns), default=None)
     return {"days": days, "requests": len(actions), "turns": len(turns), "failed": failed, "complaints": complaints,
+            "automated": len(automated), "automated_done": sum(r.get("status") == "done" for r in automated),
+            "last_owner_turn": datetime.fromtimestamp(last_owner).strftime("%Y-%m-%d %H:%M") if last_owner else None,
             "clarify": clarify, "approvals": approvals, "lies": lies, "lie_examples": lie_examples, "tails": tails,
             "families": daily, "hangs": hangs, "timed": len(timed), "p50": pct(0.5),
-            "p90": pct(0.9), "waited_points": round(waited, 1),
+            "p90": pct(0.9), "waited_points": round(waited, 1), "voice_timed": len(voiced),
+            "voice_p50": round(voiced[len(voiced) // 2], 1) if voiced else None,
             "B100": round(100 * burden / len(actions), 1) if actions else None,
             "worst_tools": [(name, c["COMPLETED"], sum(c.values()), dict(c)) for name, c in worst],
             "tiers": tiers.most_common(6)}
@@ -172,13 +185,16 @@ def score(base, days=7, now=None):
 
 def markdown(s):
     lines = [f"### Scoreboard: last {s['days']} days ({datetime.now():%Y-%m-%d %H:%M})", "",
-             f"**B100 = {s['B100']}** over {s['requests']} requests ({s['turns']} turns). 20x target: B100 / 20.", "",
+             f"**B100 = {s['B100']}** over {s['requests']} requests ({s['turns']} turns). 20x target: B100 / 20.",
+             f"Owner's last own turn: {s['last_owner_turn'] or 'none on record'}. Automation runs (not counted): "
+             f"{s['automated']} ({s['automated_done']} done).", "",
              "| Burden | Count |", "|---|---|",
              f"| Failed or given up (x5) | {s['failed']} |", f"| Complaints next turn (x3) | {s['complaints']} |",
              f"| Promises with no action, voice (x5, estimate) | {s['lies']} |",
              f"| Clarify questions (x2) | {s['clarify']} |", f"| Approvals asked (x2) | {s['approvals']} |",
              f"| Waiting beyond 5 s (points) | {s['waited_points']} ({s['timed']} timed turns, p50 {s['p50']} s, "
-             f"p90 {s['p90']} s) |", f"| Hangs (x20) | {len(s['hangs'])} |",
+             f"p90 {s['p90']} s) |", f"| Voice reply start (not weighted) | p50 {s['voice_p50']} s over {s['voice_timed']} "
+             "timed voice turns |", f"| Hangs (x20) | {len(s['hangs'])} |",
              f"| Chit-chat question tails (not weighted; target 0) | {s['tails']} |", "",
              "| Worst tools | Completed / total | States |", "|---|---|---|"]
     lines += [f"| `{name}` | {ok}/{total} | {states} |" for name, ok, total, states in s["worst_tools"]]

@@ -1,11 +1,13 @@
 # Chutku Implementation Status
 
-**Last updated:** 2026-11-13
+**Last updated:** 2026-12-14
 **Source of truth for scope:** [docs/DESIGN.md](docs/DESIGN.md)
 
 This file is the implementation ledger. Update it in the same change as every code, configuration, benchmark, or documentation change. A checked item means it exists and has been verified to the stated degree; it does not imply a broader roadmap phase is complete.
 
 ## Current focus
+
+2026-12-14: the owner stopped using Chutku (last own turn 2026-11-20). The rescue plan [docs/RESCUE_PLAN.md](docs/RESCUE_PLAN.md) comes first: slices 0-5 (checks, hotkey and hangs, phone always on, offline voice, Live honesty, decisions). Work its first open tick.
 
 2026-11-10: the master plan is [docs/BEST_ASSISTANT_PLAN.md](docs/BEST_ASSISTANT_PLAN.md): eight promises, the
 real-use baseline (Daily 30 at 61%), slices B–H with files, edge cases, tests, live checks and gates. Slice A (the
@@ -19,6 +21,67 @@ Stage 5 still needs the owner's consented live microphone run and 200 human tria
 Owner decisions are in `docs/DESIGN.md` §51.
 
 ## Delivered
+
+### 2026-12-14 (45): Rescue slice 0: the checks tell the truth, and run in 75 s instead of 9.5 min
+- Owner: "it's not been working properly for a long time ... improve the rechecking mechanism properly and fasten it".
+  The rescue plan (all audits, owner decisions, slices 0-5) is [docs/RESCUE_PLAN.md](docs/RESCUE_PLAN.md).
+- What the real logs showed: the owner's last own turn was 2026-11-20. Every turn since then is one of two
+  automations (16:00 "open whatsapp", the morning brief), and they were logged with origin "text". So the 14-day
+  scoreboard said "Daily 30: 25/25 (100%)" while he was not using Chutku at all.
+- Fixed:
+  - **Origin truth.** A scheduled run is marked (`AgentSession.scheduled`, `begin_session(scheduled=True)`) and logged
+    as origin `scheduled`. The session keeps the asker's origin, so the laptop-only and voice rules are unchanged.
+  - `recall.owner_turn(turn, automations)` also drops rows from before the fix that match a repeating job's goal
+    (`# shortcut:` an owner typing the exact automation goal before 2026-12-14 is dropped too).
+  - The scoreboard, Night Shift replay and LoRA readiness count only the owner's own turns. The scoreboard shows the
+    owner's last own turn and the automation runs on their own line.
+  - **Scheduler.** "in 4 hours ... without asking" failed with "Unknown mode or origin" because `scheduled.MODES`
+    lacked `trusted`. Every autonomy mode is accepted now, and phone origins too. An invented mode or origin still
+    raises (negative test). Trusted still asks for R4, code and unknown recipients (`policy/kernel.py`).
+  - **Partial is not done.** `AgentSession.unmet()` lists parts that did not happen: a failed lookup that was not
+    redone, or every step when none completed. The snapshot carries it, and `recall.log_session` logs
+    `status: partial`. The scoreboard counts `partial` as failed. The morning brief that said "Check the weather: not
+    done" was logged "done" for 3 weeks. Runtime statuses are unchanged: HUD, phone, Telegram and the scheduler see
+    the same states as before.
+  - Each logged turn now records which model answered (`models`).
+  - **Voice is measured.** Each Live transcript entry has its own [first, last] time (`LiveConversation.transcript_times`).
+    `recall.log_voice` writes the time the owner finished speaking and the seconds until Chutku started answering. The
+    scoreboard shows the voice p50. Before, a whole conversation got one timestamp and no seconds.
+  - **Night Shift.** The replay compared the sorted log against an ordered plan, so the morning brief was "changed"
+    every night. It now compares as sets. A new `proven` field is true only with enough real use and nothing failing
+    (`ok` still means the job ran). One planner error no longer ends a practice night (3 of the last 10 nights).
+  - **Instant router speed.** `apps/lab.verified_actions`/`failed_actions` globbed and parsed every
+    `data/apps/*/lab.json` on every request (93k `lstat` calls in one test). They are now cached by mtime and size.
+    `quick_proposal` went from ~54 ms to ~3.6 ms per request on the owner's data. The router is also warmed at startup
+    (`_warm_app_list`), because its first call took 2.5 s (1,000 regexes compiled lazily).
+  - **Test runner.** `scripts/test_fast.py` runs one process per module, slowest first, with desktop tests in a serial
+    lane and one math thread per process. 8 processes x 16 OpenBLAS threads ran out of memory ("Memory allocation
+    still failed"). It records `data/test-durations.json` and flags modules over 20 s.
+    - `--changed` runs only the touched area: 35 s for this change.
+    - CI (`tests.yml`) uses `test_fast.py --ci -j 4`.
+    - Slow tests fixed: the WhatsApp flow tests used a no-op sleep with the real clock, so deadline loops spun for 6-20
+      s (fake clock now): 42 s -> 9 s. The stage gate re-ran three whole modules: 27 s -> 11 s.
+    - A hidden order dependency in `test_whisper_voice` (numpy unloaded by `patch.dict(sys.modules)`) only passed in
+      the serial run.
+- **Not done, on purpose:** counting UNKNOWN ledger results as failures (plan 0.6) would add approval asks. The owner
+  ruled against that on 2026-10-08.
+- **Evidence:**
+  - Full suite `scripts/test_fast.py`: **1881 tests, 75 s wall, 0 failed** (serial run: 540-630 s).
+  - With the product changes stashed, 10 of the new tests fail (scheduled origin and trusted mode, partial/unmet,
+    voice timing, replay verdict). They pass with them.
+  - `check_phrases.py` 193/193.
+  - Real paths: `scripts/scoreboard.py --days 14` now reads "0 requests (0 turns) ... Automation runs (not counted): 25
+    (25 done)". `--days 35` reads "17 requests (56 turns) ... B100 1436.6, owner's last own turn 2026-11-20 16:50,
+    automation runs 65" (before: 82 requests, B100 425.5).
+  - Router timing script: 100 calls, 3.6 ms each.
+  - Line endings checked with `git ls-files --eol` (an early scripted edit had turned CRLF files into LF. Restored
+    bytewise; `git diff --stat` shows only the real changes).
+- Also committed here: the 2026-11-13 knowledge-graph notes (entry 44 and its `docs/AGENT_PROMPTS.md` prompts), left
+  uncommitted by that session.
+
+### 2026-11-13 (44): Complete-project knowledge graph
+- Request: understand the complete project. Generated the local Understand-Anything graph at .ua/knowledge-graph.json, with an eight-layer architecture map, a 12-step tour, and code lessons in .ua/code-lessons.json.
+- Evidence: 706 files inventoried (533 code, 83 config, 63 docs, 16 script, 8 markup, 3 infra); 4,695 nodes and 9,083 edges; 1,165 import relationships verified; all file nodes assigned to exactly one layer; fingerprint baseline covers all 706 files. Inline graph validation had 0 issues and 191 orphan warnings.
 
 ### 2026-11-13 (43): Software Security & Testing Checklist, every item
 - Owner: "implement the security and testing pdf completely" (`Software Security & Testing Checklist.pdf`). Every

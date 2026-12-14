@@ -87,17 +87,39 @@ def script_goals():
     return _script_goals
 
 
-def owner_turn(turn):
-    """True for a turn the owner really asked (typed, spoken or from the phone); False for scripts and tests."""
+# Before 2026-12-14 an automation's run was logged with the origin of whoever ordered it ("text"), so the daily
+# "open whatsapp" and the morning brief counted as the owner's use (the 14-day scoreboard said 25/25 while he had not
+# used Chutku for three weeks). Since then they log as "scheduled"; older rows are recognised by the job's goal.
+SCHEDULED_FIX_AT = 1797244200.0   # 2026-12-14 15:30 IST
+
+
+def automation_goals(base=None):
+    """The goals of the owner's repeating automations (data/scheduled.json), normalised."""
+    try:
+        jobs = json.loads((Path(base or PROJECT_ROOT) / "data" / "scheduled.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return frozenset()
+    return frozenset(" ".join(str(j.get("goal") or "").casefold().split()) for j in jobs
+                     if isinstance(j, dict) and j.get("every_minutes"))
+
+
+def owner_turn(turn, automations=frozenset()):
+    """True for a turn the owner really asked (typed, spoken or from the phone); False for scripts, tests and
+    automations. automations: automation_goals(base), to recognise the runs logged before SCHEDULED_FIX_AT.
+    # shortcut: such an old row is dropped even if the owner typed the very same goal himself; rows after the fix are
+    exact."""
     if turn.get("origin", "text") not in OWNER_ORIGINS:
         return False
-    return " ".join(str(turn.get("said") or "").casefold().split()) not in script_goals()
+    said = " ".join(str(turn.get("said") or "").casefold().split())
+    if said in automations and turn.get("origin") == "text" and float(turn.get("at") or 0) < SCHEDULED_FIX_AT:
+        return False
+    return said not in script_goals()
 
 
 # -- conversation log --------------------------------------------------------------------------------------
 
 def log_conversation(said, reply, *, origin="text", status="done", tools=(), base=None, at=None, planners=None,
-                     tainted=False, seconds=None, asks=0, task=None):
+                     tainted=False, seconds=None, asks=0, task=None, models=None):
     said, reply = " ".join(str(said or "").split()), _VERIFIED_TAIL.sub("", str(reply or "")).strip()
     if not said:
         return
@@ -105,6 +127,8 @@ def log_conversation(said, reply, *, origin="text", status="done", tools=(), bas
            "tools": sorted({str(t) for t in tools})[:12]}
     if planners:
         row["planners"] = [str(p) for p in planners][:8]   # quick / replay / local / local-8b / gemini
+    if models:
+        row["models"] = [str(m) for m in models][:8]   # which model answered (groq/openai/gpt-oss-120b, rules ...)
     if seconds is not None:
         row["seconds"] = round(float(seconds), 2)   # 20x plan: the scoreboard's speed and burden numbers
     if asks:
@@ -130,34 +154,46 @@ def log_session(snapshot, base=None):
     if not snapshot or snapshot.get("status") in (None, "planning", "running", "queued", "waiting_confirmation"):
         return
     tools = [s.get("tool") for s in snapshot.get("steps", []) if s.get("state") == "COMPLETED"]
-    log_conversation(snapshot.get("goal"), snapshot.get("reply"), origin=snapshot.get("origin", "text"),
-                     status=snapshot.get("status"), tools=tools, base=base,
+    origin = "scheduled" if snapshot.get("scheduled") else snapshot.get("origin", "text")
+    status = snapshot.get("status")
+    if status == "done" and snapshot.get("unmet"):
+        status = "partial"   # the reply says which part did not happen; the log must not call it done
+    log_conversation(snapshot.get("goal"), snapshot.get("reply"), origin=origin,
+                     status=status, tools=tools, base=base,
                      planners=[p.get("planner") for p in snapshot.get("planners", []) if p.get("planner")],
+                     models=[p.get("backend") for p in snapshot.get("planners", []) if p.get("backend")],
                      tainted=bool(snapshot.get("tainted")), seconds=snapshot.get("seconds"),
                      asks=snapshot.get("asks") or 0)
 
 
-def log_voice(transcript, base=None, tasked=None):
+def log_voice(transcript, base=None, tasked=None, times=None):
     """A finished voice conversation: each owner turn with Chutku's answer to it (meaningful turns only).
-    tasked: the indexes of the owner's turns (counting every "you" entry) for which the conversation started a task."""
+    tasked: the indexes of the owner's turns (counting every "you" entry) for which the conversation started a task.
+    times: [first, last] wall time per transcript entry (voice/live.py): each row gets the time the owner finished
+    speaking and the seconds until Chutku started answering (before 2026-12-14 a whole conversation was logged with
+    one time and no seconds, so voice was never measured)."""
     from chutku.voice.heard import meaningful
-    pending, turn = None, -1
+    pending, turn, heard_at = None, -1, None
+    times = times if times is not None and len(times) == len(transcript or []) else None
 
     def flag():
         return None if tasked is None else turn in tasked
 
-    for speaker, text in transcript or []:
+    for index, (speaker, text) in enumerate(transcript or []):
         text = " ".join(str(text).split())
         if speaker == "you":
             if pending:
-                log_conversation(pending, "", origin="voice", status="said", base=base, task=flag())
+                log_conversation(pending, "", origin="voice", status="said", base=base, task=flag(), at=heard_at)
             turn += 1
             pending = text if meaningful(text) else None
+            heard_at = times[index][1] if times else None
         elif pending:
-            log_conversation(pending, text, origin="voice", status="said", base=base, task=flag())
+            seconds = max(0.0, times[index][0] - heard_at) if times and heard_at else None
+            log_conversation(pending, text, origin="voice", status="said", base=base, task=flag(), at=heard_at,
+                             seconds=seconds)
             pending = None
     if pending:
-        log_conversation(pending, "", origin="voice", status="said", base=base, task=flag())
+        log_conversation(pending, "", origin="voice", status="said", base=base, task=flag(), at=heard_at)
 
 
 def turns(base=None, limit=2000, *, include_hidden=False):

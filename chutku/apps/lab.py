@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from datetime import datetime
 import json
+import os
 from pathlib import Path
 import statistics
 import time
@@ -43,31 +44,45 @@ def verified(base, app, action_id):
     return bool(entry.get("verified"))
 
 
+_parsed = {}   # lab.json path -> ((mtime_ns, size), data)
+
+
+def _lab_states(base):
+    """{app: lab state} for every data/apps/<app>/lab.json, re-read only when a file changed. The instant router asks
+    for these on every request: globbing and parsing ~25 files each time made quick_proposal ~50 ms (2026-12-14)."""
+    folder = os.path.join(str(base), "data", "apps")
+    states = {}
+    try:
+        entries = [entry for entry in os.scandir(folder) if entry.is_dir()]
+    except OSError:
+        return states
+    for entry in entries:
+        path = os.path.join(entry.path, "lab.json")
+        try:
+            stat = os.stat(path)
+        except OSError:
+            continue
+        stamp, hit = (stat.st_mtime_ns, stat.st_size), _parsed.get(path)
+        if hit is None or hit[0] != stamp:
+            try:
+                hit = (stamp, json.loads(Path(path).read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                continue
+            _parsed[path] = hit
+        states[hit[1].get("app", entry.name)] = hit[1]
+    return states
+
+
 def verified_actions(base):
     """{app: {action ids}} that the lab has verified."""
-    folder = Path(base) / "data" / "apps"
-    found = {}
-    for path in folder.glob("*/lab.json") if folder.exists() else []:
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        found[data.get("app", path.parent.name)] = {a for a, e in data.get("actions", {}).items() if e.get("verified")}
-    return found
+    return {app: {a for a, e in data.get("actions", {}).items() if e.get("verified")}
+            for app, data in _lab_states(base).items()}
 
 
 def failed_actions(base):
     """{app: {action ids}} whose latest lab run failed."""
-    folder = Path(base) / "data" / "apps"
-    found = {}
-    for path in folder.glob("*/lab.json") if folder.exists() else []:
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        found[data.get("app", path.parent.name)] = {
-            a for a, e in data.get("actions", {}).items() if e.get("runs") and not e["runs"][-1].get("ok")}
-    return found
+    return {app: {a for a, e in data.get("actions", {}).items() if e.get("runs") and not e["runs"][-1].get("ok")}
+            for app, data in _lab_states(base).items()}
 
 
 def _record(state, action_id, ok, seconds, error, now):

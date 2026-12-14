@@ -1,5 +1,9 @@
 # Chutku Delivery Gate
 
+> **Rescue first (2026-12-14):** [`docs/RESCUE_PLAN.md`](docs/RESCUE_PLAN.md): the owner stopped using Chutku; work
+> its first open tick before anything in the master plan. Run tests with `scripts/test_fast.py` (75 s) or
+> `scripts/test_fast.py --changed`.
+>
 > **Where to look first:** [`docs/BEST_ASSISTANT_PLAN.md`](docs/BEST_ASSISTANT_PLAN.md) (the master plan: aim,
 > rules, slices B–H with ticks; work the first open tick), then [`docs/CODEMAP.md`](docs/CODEMAP.md) (one line per
 > module), then only the files your task needs. Current state and the newest entries are in `IMPLEMENTATION_STATUS.md`. Both cloud handoffs (1.0 W1–W8 and

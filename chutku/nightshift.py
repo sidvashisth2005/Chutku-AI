@@ -79,10 +79,11 @@ def recent_goals(base, days=REPLAY_DAYS, now=None):
     from chutku.experience import normal_goal
     cutoff = (now or time.time()) - days * 86400
     latest = {}
+    automations = recall.automation_goals(base)
     for turn in recall.turns(base, 5000):
         said = str(turn.get("said") or "").strip()
-        if not said or float(turn.get("at") or 0) < cutoff or not recall.owner_turn(turn):
-            continue   # only the owner's own requests are replayed (F7)
+        if not said or float(turn.get("at") or 0) < cutoff or not recall.owner_turn(turn, automations):
+            continue   # only the owner's own requests are replayed (F7), never an automation's run
         key = normal_goal(said)
         if not key:
             continue
@@ -144,7 +145,7 @@ def regression_replay(base, runtime, model=None, deadline=None):
             verdict = "new plan" if tools else "chat (no tools)"
         elif not tools:
             verdict = "fails now"
-        elif before[:len(tools)] == tools:
+        elif set(tools) <= set(before):   # the log keeps tools sorted, a plan keeps them in order: compare as sets
             verdict = "same"
         else:
             verdict = "changed"
@@ -154,7 +155,9 @@ def regression_replay(base, runtime, model=None, deadline=None):
     for row in rows:
         counts[row["verdict"]] = counts.get(row["verdict"], 0) + 1
     enough = len(goals) >= MIN_REAL_GOALS
-    return {"distinct_goals": len(goals), "counts": counts, "rows": rows, "enough_real_use": enough,
+    # proven: enough real requests and none that fails now ("ok" only means the job ran; it said ok on 2 automations)
+    return {"proven": enough and not counts.get("fails now") and not counts.get("rejected plan"),
+            "distinct_goals": len(goals), "counts": counts, "rows": rows, "enough_real_use": enough,
             "note": "" if enough else f"Only {len(goals)} real request(s) this week: too few to say nothing broke."}
 
 
@@ -170,8 +173,10 @@ def maintenance(base, runtime):
 
 def lora_readiness(base, now=None):
     from chutku import recall
-    verified = sum(1 for t in recall.turns(base, 100000)
-                   if t.get("status") == "done" and t.get("tools") and not t.get("tainted"))
+    automations = recall.automation_goals(base)
+    verified = sum(1 for t in recall.turns(base, 100000)   # the owner's own fully done turns, never automations
+                   if t.get("status") == "done" and t.get("tools") and not t.get("tainted")
+                   and recall.owner_turn(t, automations))
     adapters = sorted((Path(base) / "models").glob("planner-lora*.gguf"))
     newest = max((a.stat().st_mtime for a in adapters), default=0)
     fresh = (now or time.time()) - newest < 7 * 86400

@@ -20,7 +20,10 @@ class StageGateTests(unittest.TestCase):
         self.assertEqual([row["stage"] for row in results], ["foundation", "brain"])
 
     def test_access_gate_runs_revocation_and_provenance_cases(self):
-        with patch("scripts.check_stages.check_brain", return_value={"passed": True}):
+        # The three regression modules the gate re-runs are run by the suite itself; here only the gate's own real
+        # path is checked (it took 20 s re-running them).
+        with patch("scripts.check_stages.check_brain", return_value={"passed": True}), \
+                patch("scripts.check_stages._run_suite", return_value=(True, 3, 0, 0, 0)):
             report = check_access()
         self.assertTrue(report["passed"], report)
 

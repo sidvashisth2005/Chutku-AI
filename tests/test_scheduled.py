@@ -93,6 +93,41 @@ class StoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             scheduled.add(self.base, "x", datetime.now() + timedelta(minutes=5), every_minutes=0)
 
+    def test_without_asking_and_phone_orders_are_accepted(self):
+        # live 2026-11-09: "in 4 hours type continue and press enter in vscode without asking" -> "Unknown mode or
+        # origin" (the trusted mode was missing)
+        job = scheduled.add(self.base, "type continue and press enter in vscode", datetime.now() + timedelta(hours=4),
+                            mode="trusted", origin="phone")
+        self.assertEqual((job["mode"], job["origin"]), ("trusted", "phone"))
+        with self.assertRaises(ValueError):   # negative: an invented mode or origin still fails closed
+            scheduled.add(self.base, "x", datetime.now() + timedelta(minutes=5), mode="god")
+        with self.assertRaises(ValueError):
+            scheduled.add(self.base, "x", datetime.now() + timedelta(minutes=5), origin="scheduled")
+
+
+class OriginTruthTests(unittest.TestCase):
+    """2026-12-14: the 14-day scoreboard said 25/25 owner requests; every one was an automation."""
+
+    def test_a_scheduled_run_is_logged_as_scheduled_not_as_the_owner(self):
+        from chutku import recall
+        with tempfile.TemporaryDirectory() as temp:
+            recall.log_session({"goal": "open whatsapp", "reply": "Opened WhatsApp.", "status": "done",
+                                "origin": "text", "scheduled": True, "steps": []}, base=temp)
+            row = json.loads((Path(temp) / "data" / "conversations.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual(row["origin"], "scheduled")
+        self.assertFalse(recall.owner_turn(row))
+
+    def test_old_automation_rows_are_not_owner_turns_but_new_owner_rows_are(self):
+        from chutku import recall
+        with tempfile.TemporaryDirectory() as temp:
+            scheduled.add(temp, "open whatsapp", datetime.now() + timedelta(minutes=5), every_minutes=1440)
+            goals = recall.automation_goals(temp)
+        old = {"origin": "text", "said": "Open  WhatsApp", "at": recall.SCHEDULED_FIX_AT - 3600}
+        self.assertFalse(recall.owner_turn(old, goals))
+        self.assertTrue(recall.owner_turn({**old, "at": recall.SCHEDULED_FIX_AT + 60}, goals))
+        self.assertTrue(recall.owner_turn({**old, "said": "open spotify"}, goals))
+        self.assertTrue(recall.owner_turn({**old, "origin": "voice"}, goals))
+
 
 class RunnerTests(unittest.TestCase):
     def setUp(self):
@@ -108,8 +143,9 @@ class RunnerTests(unittest.TestCase):
         class Server:
             base = self.base
 
-            def begin_session(self, goal, mode, origin, silent=False, speaker_check=True):
+            def begin_session(self, goal, mode, origin, silent=False, speaker_check=True, scheduled=False):
                 started.append((goal, mode, origin, silent))
+                assert scheduled, "an automation's run must be marked scheduled (logged apart from the owner's turns)"
                 return type("S", (), {"id": "sid"})()
 
         stop = threading.Event()

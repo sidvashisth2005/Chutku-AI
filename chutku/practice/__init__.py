@@ -97,9 +97,13 @@ def run(items, planner=quick_planner, *, mode="plan", base=None, live=None):
         if mode == "live":
             reward, verdict, tools = live.attempt(item, planner)
         else:
-            steps = planner(item["say"])
-            reward, verdict = score(item, steps)
-            tools = [s["tool"] for s in steps or []]
+            try:
+                steps = planner(item["say"])
+            except Exception as error:   # one bad item (a model error, an odd phrase) never ends the whole night
+                reward, verdict, tools = -1, f"planner error: {type(error).__name__}: {error}"[:200], []
+            else:
+                reward, verdict = score(item, steps)
+                tools = [s["tool"] for s in steps or []]
         results.append({"id": item["id"], "say": item["say"], "category": item["category"], "split": item["split"],
                         "mode": mode, "reward": reward, "verdict": verdict, "tools": tools,
                         "expect": item["expect"], "at": time.time()})
@@ -146,7 +150,10 @@ def best_of_n(base, item, planners):
     if item["split"] != "train":
         raise ValueError("Held-out items never become training data.")
     for name, planner in planners:
-        steps = planner(item["say"])
+        try:
+            steps = planner(item["say"])
+        except Exception:   # this planner failed on this item: the next one may still do it
+            continue
         reward, _verdict = score(item, steps)
         if reward == 1 and steps:
             path = Path(base) / "data" / "finetune" / f"{date.today():%Y-%m-%d}.jsonl"

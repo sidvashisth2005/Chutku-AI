@@ -22,7 +22,9 @@ jobs:
       - name: Install pinned packages
         run: python -m pip install --disable-pip-version-check --require-hashes -r requirements.lock
       - name: Unit tests (no models, microphone or network needed)
-        run: python scripts/ci_tests.py   # the runner is Administrator; see the script for why and what it changes
+        # one process per test module, 4 at a time (~1.5 min instead of ~10); --ci reports "not elevated" because
+        # the runner is Administrator (see scripts/ci_tests.py for why and what it changes)
+        run: python scripts/test_fast.py --ci -j 4
       - name: Instant phrase routing
         run: python scripts/check_phrases.py
 

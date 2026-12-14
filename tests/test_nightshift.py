@@ -175,3 +175,16 @@ class OwnerOnlyTests(unittest.TestCase):
                                                               encoding="utf-8")
             self.assertEqual(learning.refresh_habits(base), {})
             self.assertEqual(Mind(base).load().get("habits"), {})
+
+
+class ReplayVerdictTests(unittest.TestCase):
+    def test_the_same_tools_in_another_order_are_the_same_plan(self):
+        # report-20261212: the morning brief was "changed" every night: the log sorts tools, a plan keeps its order
+        goal = {"goal": "aaj ka weather, news aur meri reminders batao", "at": 1.0, "times": 3,
+                "verified_tools": ["reminder.list", "system.get_time", "web.news", "web.weather"]}
+        plan = ["system.get_time", "web.weather", "web.news", "reminder.list"]
+        with patch.object(nightshift, "recent_goals", return_value=[goal]), \
+                patch.object(nightshift, "plan_only", return_value=(plan, "quick")):
+            replay = nightshift.regression_replay("unused", runtime=None)
+        self.assertEqual(replay["counts"], {"same": 1})
+        self.assertFalse(replay["proven"])   # one request is too few to prove nothing broke

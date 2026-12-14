@@ -7,6 +7,8 @@ from array import array
 from pathlib import Path
 from unittest.mock import patch
 
+import numpy  # noqa: F401  loaded before patch.dict("sys.modules"), which would unload it (numpy can't load twice)
+
 from chutku.voice import recognition, whisper_stt
 
 

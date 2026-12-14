@@ -201,10 +201,20 @@ class NamedChatTests(unittest.TestCase):
                 state["i"] += 1
         def brightness(_shot, box):  # a list row turns lighter once that chat is clicked open
             return 50 if ((box[0] + box[2]) // 2, (box[1] + box[3]) // 2) in clicks else 30
+        import time
+        clock = [time.monotonic()]   # starts at the real time: what the flow stamps (recent_chat) stays fresh after it
+
+        def tick():   # a fake clock: the flow's deadline loops end at once instead of spinning for 6-20 real seconds
+            clock[0] += 0.05
+            return clock[0]
+
+        def nap(seconds):
+            clock[0] += seconds
         with patch.object(apps_extra, "_message_window", return_value=(fake_desktop, window)), \
                 patch("chutku.tools.windows_apps.WindowsDesktop"), \
                 patch.object(apps_extra, "_window_rect", return_value=self.RECT), \
-                patch.object(apps_extra.time, "sleep"), \
+                patch.object(apps_extra.time, "sleep", side_effect=nap), \
+                patch.object(apps_extra.time, "monotonic", side_effect=tick), \
                 patch.object(desktop_controls, "press_combo", side_effect=keys.append), \
                 patch.object(desktop_controls, "type_unicode", side_effect=on_type), \
                 patch.object(vision, "capture", return_value=shot), \

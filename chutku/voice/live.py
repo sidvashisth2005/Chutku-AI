@@ -197,6 +197,7 @@ class LiveConversation(threading.Thread):
         self.model = None
         self.transcript = []              # [(speaker, text)] for the HUD
         self.full_transcript = []         # every turn, saved to the conversation log when the conversation ends
+        self.transcript_times = []        # [first, last] wall time of each full_transcript entry (real per-turn timing)
         self.tasked_turns = set()         # the owner's turns (n-th "you" entry) that started a task: logged per turn
         self.topic = ""                   # what the conversation opened with (picks the memory slice)
         self.heard_since_question = ""    # the owner's words since the last approval question
@@ -525,10 +526,14 @@ class LiveConversation(threading.Thread):
             self.transcript[-1] = (speaker, (self.transcript[-1][1] + text)[-600:])
         else:
             self.transcript.append((speaker, text))
+        now = time.time()
         if self.full_transcript and self.full_transcript[-1][0] == speaker and not new_turn:
             self.full_transcript[-1] = (speaker, (self.full_transcript[-1][1] + text)[-600:])
+            if self.transcript_times:
+                self.transcript_times[-1][1] = now
         elif len(self.full_transcript) < 400:
             self.full_transcript.append((speaker, text))
+            self.transcript_times.append([now, now])
         self.transcript = self.transcript[-12:]
         self.server.live_event("transcript")
 

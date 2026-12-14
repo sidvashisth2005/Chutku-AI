@@ -615,7 +615,7 @@ class DashboardServer(DashboardWork, DashboardPresence, DashboardVoice, Threadin
             return []
 
     def begin_session(self, goal, mode, origin, *, silent=False, speaker_check=True, voice_source="local",
-                      extra_context=None):
+                      extra_context=None, scheduled=False):
         from chutku import control_intent
         control = control_intent.kind(goal)
         busy = self.action_lock.locked() or bool(self.queued_ids())
@@ -717,6 +717,7 @@ class DashboardServer(DashboardWork, DashboardPresence, DashboardVoice, Threadin
         if origin == "voice" and speaker_check:   # a scheduled task was checked when it was ordered
             session.speaker_verified = self._speaker_check(voice_source)
         session.silent = silent   # set before any work starts: a live conversation narrates its own results
+        session.scheduled = scheduled   # an automation's run is logged as "scheduled", never as the owner's turn
         session.observe_only = session.observe_only or bool(recheck)   # a re-check only reads
         from chutku.intents.tone import thinks
         session.think = thinks(goal)   # H21 "dhyan se socho": the strongest brain, with its full budget
@@ -1510,6 +1511,11 @@ def _warm_app_list():
         start_apps()
     except OSError:
         pass  # read again on first use
+    try:   # ~1,000 router patterns compile on first use: ~1.2 s the owner's first request would otherwise wait
+        from chutku.quick_intents import quick_proposal
+        quick_proposal("open notepad")
+    except Exception:
+        _log().warning("warming the instant router failed", exc_info=True)
     warm_ocr()  # keeps the Windows OCR engine loaded: screen reads take ~0.1 s instead of ~0.6 s
 
 

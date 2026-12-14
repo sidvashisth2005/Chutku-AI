@@ -22,7 +22,10 @@ MAX_JOBS = 30
 MAX_GOAL = 300
 LATE_LIMIT = timedelta(hours=6)
 TICK_SECONDS = 5
-MODES = ("review", "auto_safe", "auto_edits", "owner")
+# Every autonomy mode, "trusted" too (2026-12-14: "in 4 hours ... without asking" failed with "Unknown mode or
+# origin"; trusted still asks for R4, unknown recipients and code, see policy/kernel.py).
+MODES = ("review", "auto_safe", "auto_edits", "owner", "trusted")
+ORIGINS = frozenset({"text", "voice", "phone", "phone_voice"})   # who ordered it (recall.OWNER_ORIGINS)
 
 
 def _path(base):
@@ -66,8 +69,10 @@ def add(base, goal, first_at, *, every_minutes=None, mode="owner", origin="text"
     goal = " ".join(str(goal).split())
     if not 1 <= len(goal) <= MAX_GOAL:
         raise ValueError(f"Describe the task in 1 to {MAX_GOAL} characters.")
-    if mode not in MODES or origin not in {"text", "voice"}:
-        raise ValueError("Unknown mode or origin.")
+    if mode not in MODES:
+        raise ValueError(f"Unknown autonomy mode {mode!r}.")
+    if origin not in ORIGINS:
+        raise ValueError(f"Unknown request origin {origin!r}.")
     from chutku import scan   # the goal runs later by itself: no hidden characters (Phase 3b H3)
     scan.check(goal, instructions=False)
     if every_minutes is not None and not (type(every_minutes) is int and 1 <= every_minutes <= 7 * 24 * 60):
@@ -231,7 +236,8 @@ def watch(server, stop, tick=TICK_SECONDS):
                 try:
                     extra = run_context(server.base, job)
                     session = server.begin_session(job["goal"], job["mode"], job["origin"], silent=True,
-                                                   speaker_check=False, **({"extra_context": extra} if extra else {}))
+                                                   speaker_check=False, scheduled=True,
+                                                   **({"extra_context": extra} if extra else {}))
                     note_run(server.base, job["id"], "started", session.id)
                     running[session.id] = job["id"]
                     _announce(job)
