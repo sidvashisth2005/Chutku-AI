@@ -298,7 +298,7 @@ After each slice: status entry, commit, push, and one short report to the owner 
 - [x] 0.5 Night Shift: set compare, `proven`, practice survives one bad item, LoRA readiness owner-only (45)
 - [ ] 0.6 ledger UNKNOWN: NOT DONE on purpose (owner 2026-10-08: unverifiable results must not add asks) (45)
 - [x] Slice 1 hotkey + hangs (46); open: 10 live presses with the owner, 24 h without a hang dump
-- [ ] Slice 4 phone remote always on
+- [x] Slice 4 phone remote always on (47); open: the owner's phone connects after a restart
 - [ ] Slice 2 offline voice
 - [ ] Slice 3 Live honesty/noise
 - [ ] Slice 5 decisions/automations

@@ -83,7 +83,9 @@ class RemoteStore:
 
     def settings(self) -> dict:
         data = self.load()
-        return {"host": data.get("host"), "login": data.get("login"), "enabled": bool(data.get("enabled")),
+        # Owner 2026-12-14: phone access is always on (every start, after a reinstall, for every install); pairing
+        # at the laptop and the PIN per control session still guard it.
+        return {"host": data.get("host"), "login": data.get("login"), "enabled": bool(data.get("enabled", True)),
                 "control_allowed": bool(data.get("control_allowed", True)),   # owner 2026-11-08: on unless turned off
                 "devices": [{k: d.get(k) for k in ("id", "name", "paired_at", "last_seen", "revoked")}
                             for d in data.get("devices", [])]}

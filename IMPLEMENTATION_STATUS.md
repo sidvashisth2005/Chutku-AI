@@ -22,6 +22,44 @@ Owner decisions are in `docs/DESIGN.md` §51.
 
 ## Delivered
 
+### 2026-12-14 (47): Rescue slice 4: phone remote control is always on
+- Owner (mid-session): "always keep the remote control from phone on ... must not be off even if PC restarts or Chutku
+  is reinstalled or anything else ... on my PC and anyone who installs it".
+- Found: `data/remote.json` had `control_allowed: false`. Ctrl+Alt+Shift+P, the tray, "remote band karo" and the Funnel
+  watchdog all wrote that to disk, so it stayed off until someone switched it back on at the laptop. That explains the
+  owner's repeated "phone control on karo".
+- Changed:
+  - `RemoteStore.settings()`: phone access (`enabled`) defaults to on, as control already did. A new install starts
+    with both on.
+  - `DashboardPresence.start_remote()`: every core start sets both on and starts the phone server. That covers a
+    restart, an update and a reinstall; the installer keeps `%LOCALAPPDATA%\Chutku` on upgrades. In the background
+    it re-runs `tailscale serve` when Tailscale is signed in, and that still refuses while Funnel would be public.
+  - `RemoteServer.disarm()` (hotkey, tray, "remote band karo") ends the live control session and clears every
+    phone's PIN session, so the phone must give its PIN again. It no longer turns control off for good.
+    `RemoteManager.disarm()` likewise.
+- **Kept, not weakened:**
+  - Pairing needs the code shown at the laptop.
+  - A PIN for every control session, and wrong PINs lock out.
+  - The red border while controlled, and the hash-chained audit log.
+  - The E2E relay.
+  - The laptop-only steps.
+  - The Funnel cut-off is stronger now: it checks at start, then every 5 min. Because the phone server now starts
+    with Chutku, a public exposure is caught at once instead of up to 5 minutes later.
+- **Evidence:**
+  - `test_phone_remote_w6`:
+    - After the kill hotkey, input is refused (409), control stays on, every PIN session is gone, a wrong PIN is
+      refused (403) and the right PIN controls again.
+    - `test_funnel_stops_the_server_at_once` uses the real 300 s period and ends every session at once.
+    - New `AlwaysOnTests`: a new install has both on, and a start after "off" turns both back on.
+    - Remote and presence suites: 64 tests OK. Full suite green (see 48).
+  - Real path: Chutku restarted from the new code. `/api/remote` reads `enabled: true, control_allowed: true,
+    running: true, url: https://buddy.tail473865.ts.net/`. `data/remote.json` was `control_allowed: false` before.
+  - Note: `chutku.cli control stop` is the emergency stop and leaves Chutku paused on purpose. It was used for this
+    restart, and the pause was lifted with `control resume` (actions enabled, no `actions.paused`). Later restarts use
+    `control restart`.
+- Docs: `docs/OWNER_GUIDE.md` (phone section) and `docs/SECURITY.md` (stop list).
+- Not proven here: the owner's phone actually connecting after this restart (needs his phone and PIN).
+
 ### 2026-12-14 (46): Rescue slice 1: Ctrl+Alt+Space always answers; fewer self-made stalls
 - Owner: "neither hot keys respond properly", plus 10 hang dumps in 7 days.
 - **Hotkey.** A failed `RegisterHotKey` used to end the listener thread silently. Often the old core was still exiting

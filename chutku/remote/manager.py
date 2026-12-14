@@ -181,11 +181,10 @@ class RemoteManager:
         return {"control_allowed": True}
 
     def disarm(self, reason="Ctrl+Alt+Shift+P"):
+        """End the live control session; control itself stays on (owner 2026-12-14: always on)."""
         if self.server is not None:
             self.server.disarm(reason)
-        else:
-            self.store.configure(control_allowed=False)
-        return {"control_allowed": False}
+        return {"control_allowed": self.store.settings()["control_allowed"], "session_ended": True}
 
     def revoke(self, device_id):
         self.store.revoke(device_id)

@@ -129,10 +129,12 @@ class RemoteServer(ThreadingHTTPServer):
         return bool(self.control and self.control.alive())
 
     def disarm(self, reason="disarmed at the laptop"):
-        """Ctrl+Alt+Shift+P, the tray, "remote band karo", Funnel: end control now and keep it off until the owner
-        turns it on again at the laptop."""
+        """Ctrl+Alt+Shift+P, the tray, "remote band karo", Funnel: end control now, and every phone must enter its PIN
+        again. Owner 2026-12-14: "keep remote control strictly on ... must not be off even if PC restarts or Chutku is
+        reinstalled": so this no longer switches control off for good (it used to persist control_allowed=False,
+        which is why phone control was found off)."""
         self._end_control(reason)
-        self.store.configure(control_allowed=False)
+        self.pin_ok.clear()
 
     def _end_control(self, reason):
         if self.control is not None:
@@ -169,11 +171,14 @@ class RemoteServer(ThreadingHTTPServer):
             self.border = None
 
     def watch_funnel(self, every=300.0):
-        """Every 5 minutes: if Funnel exposes the phone server to the public internet, stop everything."""
+        """At start and then every 5 minutes: if Funnel exposes the phone server to the public internet, stop
+        everything. (Since phone access is always on, the first check is at once, not 5 minutes in.)"""
         from chutku.remote import tailscale
 
         def run():
-            while not self.stopped.wait(every):
+            wait = 0.0
+            while not self.stopped.wait(wait):
+                wait = every
                 if tailscale.funnel_exposes(self.server_port, runner=self.tailscale_runner):
                     self.end_all("Funnel was on")
                     try:

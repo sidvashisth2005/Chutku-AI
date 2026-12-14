@@ -249,7 +249,7 @@ A test (`tests/test_taint_v2.py`) fails if any name in these lists is not a real
 Report vulnerabilities privately to the project owner (not in a public issue). Never put secrets or sensitive screenshots in logs or issues. The item-by-item security checklist is `docs/SECURITY_CHECKLIST.md`; `scripts/security_scan.py` and the CI `security` job run SAST, dependency CVEs and the secret scan.
 
 If something looks wrong:
-1. **Stop:** Ctrl+Alt+F12 or the tray's emergency stop (everything pauses until the owner resumes); "remote band karo" or Ctrl+Alt+Shift+P ends phone control.
+1. **Stop:** Ctrl+Alt+F12 or the tray's emergency stop (everything pauses until the owner resumes); "remote band karo" or Ctrl+Alt+Shift+P ends the phone control session at once and the phone needs its PIN again (phone access itself is always on since 2026-12-14, owner's order; pairing, PIN, red border, audit and the Funnel cut-off at start are unchanged).
 2. **Cut access:** remove phones on the laptop's Phone page; change the account password on the laptop (every other device is signed out); revoke a cloud key at the provider, then store a new one with `chutku.cli cloud set-key`.
 3. **Look:** `chutku.cli doctor` checks the action log's hash chain; the action log (`remote.*` entries), the relay's `events` table and `data/logs/chutku.log` show what happened and from where.
 4. **Recover:** undo with `log.undo` or Causal Rewind; restore memory from a verified backup; rotate anything that may have leaked.

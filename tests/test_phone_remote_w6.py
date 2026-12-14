@@ -191,7 +191,9 @@ class TailscaleTests(unittest.TestCase):
             self.assertFalse(manager.enable()["enabled"])
             manager = RemoteManager(core, runner=self.runner(funnel=True), server_factory=lambda c, p: None)
             self.assertIn("Funnel", manager.enable()["steps"])
-            self.assertFalse(manager.store.settings()["enabled"])
+            # always on (owner 2026-12-14): the switch stays on, but Funnel is refused and the running server's
+            # watchdog stops a public exposure at once (test_funnel_stops_the_server_at_once)
+            self.assertTrue(manager.store.settings()["enabled"])
 
 
 class FakeInjector:
@@ -781,9 +783,12 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(self.request("/api/control/start", {"pin": "4321"})[0], 200)   # the PIN again, then control
             self.server.disarm("Ctrl+Alt+Shift+P")                                          # the laptop kill hotkey
             self.assertEqual(self.request("/api/control/input", {"events": [{"kind": "tap", "x": 0, "y": 0}]})[0], 409)
-            self.assertFalse(self.store.settings()["control_allowed"])
-            self.server.end_all("server stopped", keep_allowed=True)
-            self.assertFalse(self.store.settings()["control_allowed"])                     # off stays off after a restart
+            # owner 2026-12-14: "always keep remote control on": the hotkey ends this session, control stays on, and
+            # the phone must give its PIN again before it controls anything
+            self.assertTrue(self.store.settings()["control_allowed"])
+            self.assertEqual(self.server.pin_ok, {})
+            self.assertEqual(self.request("/api/control/start", {"pin": "1111"})[0], 403)  # negative: a wrong PIN
+            self.assertEqual(self.request("/api/control/start", {"pin": "4321"})[0], 200)
 
     def test_uploads_are_create_only_and_programs_blocked(self):
         self.pair_and_login()
@@ -838,6 +843,17 @@ class ServerTests(unittest.TestCase):
             time.sleep(0.05)
         self.assertEqual(self.store.sessions, {})
 
+    def test_funnel_stops_the_server_at_once(self):
+        # always on: the phone server starts with Chutku, so a public exposure is caught at start, not 5 minutes in
+        self.server.tailscale_runner = lambda args: (0, json.dumps({"AllowFunnel": {HOST + ":443": True},
+                                                                    "Web": {str(self.server.server_port): {}}}))
+        self.pair_and_login()
+        self.server.watch_funnel()   # the real 300 s period
+        deadline = time.monotonic() + 3
+        while self.store.sessions and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(self.store.sessions, {})
+
 
 class PhraseTests(unittest.TestCase):
     def test_owner_phrases(self):
@@ -876,6 +892,31 @@ class KeepAwakeTests(unittest.TestCase):
         with patch("chutku.nightshift.keep_awake", fake_keep):
             manager._keep_awake(server, every=0, check=lambda: next(power))
         self.assertEqual(calls, [True, False, False])   # mains, then battery, then released
+
+
+
+class AlwaysOnTests(unittest.TestCase):
+    """Owner 2026-12-14: "always keep the remote control from phone on ... even if the PC restarts or Chutku is
+    reinstalled ... on my PC and anyone who installs it"."""
+
+    def test_a_new_install_starts_with_phone_access_and_control_on(self):
+        with TemporaryDirectory() as temp:
+            settings = RemoteStore(Path(temp)).settings()
+        self.assertEqual((settings["enabled"], settings["control_allowed"]), (True, True))
+
+    def test_every_start_turns_it_back_on(self):
+        from chutku import dashboard_presence
+        with TemporaryDirectory() as temp:
+            RemoteStore(Path(temp)).configure(enabled=False, control_allowed=False)   # switched off last time
+            core = type("Core", (dashboard_presence.DashboardPresence,), {"base": Path(temp)})()
+            started = []
+            with patch.object(dashboard_presence, "PROJECT_ROOT", Path(temp)), \
+                    patch("chutku.remote.manager.RemoteManager.start", lambda self, for_relay=False: started.append(1)), \
+                    patch("chutku.relay.client.start", return_value=None), \
+                    patch("chutku.remote.tailscale.status", return_value={"installed": False}):
+                core.start_remote()
+            settings = RemoteStore(Path(temp)).settings()
+        self.assertEqual((settings["enabled"], settings["control_allowed"], started), (True, True, [1]))
 
 
 if __name__ == "__main__":

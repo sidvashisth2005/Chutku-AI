@@ -64,10 +64,25 @@ class DashboardPresence:
             return None
         from chutku.remote.manager import RemoteManager
         self.remote = RemoteManager(self)
+        # Owner 2026-12-14: phone access and phone control are always on, at every start (a restart, an update or a
+        # reinstall keeps data/remote.json in the user's data folder; a new install starts with both on).
+        self.remote.store.configure(enabled=True, control_allowed=True)
         try:
             self.remote.start()
         except OSError:
             _log().exception("the phone server could not start")
+
+        def reach_from_the_tailnet():   # `tailscale serve` again, in the background: start-up never waits for it
+            try:
+                from chutku.remote import tailscale
+                state = tailscale.status()
+                if state.get("installed") and state.get("logged_in"):
+                    result = self.remote.enable()   # refuses (and says so) while Funnel would make it public
+                    if not result.get("enabled"):
+                        _log().warning("phone access via Tailscale not ready: %s", result.get("steps"))
+            except Exception:
+                _log().warning("re-enabling phone access via Tailscale failed", exc_info=True)
+        threading.Thread(target=reach_from_the_tailnet, name="chutku-phone-reach", daemon=True).start()
         try:   # the phone app through the account relay (set up by chutku.cli setup)
             from chutku.relay import client
             self.relay = client.start(self)
@@ -79,12 +94,12 @@ class DashboardPresence:
         return bool(self.remote is not None and self.remote.active())
 
     def remote_kill(self):
-        """Ctrl+Alt+Shift+P: end phone control now and forbid it until it is armed again at the laptop."""
+        """Ctrl+Alt+Shift+P: end phone control now; the phone must enter its PIN again (control stays switched on)."""
         from chutku.voice.handsfree import chime
         if self.remote is not None:
             self.remote.disarm("Ctrl+Alt+Shift+P")
         chime("busy")
-        self.hud_state["message"] = "Phone control stopped (Ctrl+Alt+Shift+P)."
+        self.hud_state["message"] = "Phone control session ended (Ctrl+Alt+Shift+P); the phone needs its PIN again."
 
     # -- HUD ---------------------------------------------------------------------------
     def _hud_show(self):
