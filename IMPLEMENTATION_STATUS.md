@@ -22,6 +22,36 @@ Owner decisions are in `docs/DESIGN.md` §51.
 
 ## Delivered
 
+### 2026-12-14 (48): Rescue slice 2: offline voice hears Hindi, the room is not transcribed all day, and Whisper failures fall back
+- Owner: "the offline voice model is also not so good". Owner decisions today: wake word off by default, speech-to-text
+  English or Hindi.
+- **Wake word off.** `models/wake/oye_chutku.npz` was never shipped (only two rejected models), so the listener ran
+  Whisper on every sound in the room: 250-2,100 transcriptions a day (`data/heard-counts.json`). It was turned off
+  through the running app (`/api/preferences`). `wake_listening: false`, and today's count stayed at 257 afterwards.
+  The code default was already off; only the owner's preferences had it on. Ctrl+Alt+Space and the presence button
+  are the way in.
+- **English or Hindi.** `stt_language` defaults to `en|hi`, and the owner's preference is set to it. With `en`, Whisper
+  wrote his Hindi/Hinglish as English words. Hindi comes back in Devanagari and `translit.roman` turns it into Roman
+  letters. Commands decode with beam 5 instead of 1; the wake path keeps beam 1.
+- **The real blocker on this PC.** Whisper cannot load at all: `mkl_malloc: failed to allocate memory` with 1, 2, 4 or
+  6 threads. Windows is out of commit memory (fixed 4 GB pagefile, 1.4 GB commit free; see 46). The error escaped as
+  a `RuntimeError`, so an offline voice request failed outright instead of using Windows dictation. `_load_entry` now
+  raises `WhisperUnavailable` with the reason, and `recognition.transcribe` falls back to Windows dictation.
+  Owner step: set the pagefile to System managed.
+- **Not done, honestly:**
+  - Kokoro speaking Roman Hinglish with English phonemes is unchanged. It needs a Roman-to-Devanagari pass and the
+    owner's ear; Gemini Live, the default voice, is not affected.
+  - A bigger Whisper model (large-v3-turbo) was not measured: no model can even load until the pagefile is fixed, and
+    there are no recorded owner clips to score.
+- **Evidence:**
+  - `test_whisper_voice.OutOfMemoryTests` (an out-of-memory load is `WhisperUnavailable`).
+  - Two Evolve tests now set `en` in `setUp` (they test the "listen for Hindi" proposal for English-only installs).
+  - A race fixed in `test_board`: the note is sent just after the saved status, and the test now waits for it.
+  - Voice and board suites: 54 tests OK.
+  - Real path: `whisper_stt._load()` on this PC gives `WhisperUnavailable (Whisper could not load (RuntimeError:
+    mkl_malloc ...)`, the fallback path. `/api/preferences` returns `wake_listening: false`, and `preferences.json`
+    has `stt_language: en|hi`.
+
 ### 2026-12-14 (47): Rescue slice 4: phone remote control is always on
 - Owner (mid-session): "always keep the remote control from phone on ... must not be off even if PC restarts or Chutku
   is reinstalled or anything else ... on my PC and anyone who installs it".
@@ -51,7 +81,7 @@ Owner decisions are in `docs/DESIGN.md` §51.
       refused (403) and the right PIN controls again.
     - `test_funnel_stops_the_server_at_once` uses the real 300 s period and ends every session at once.
     - New `AlwaysOnTests`: a new install has both on, and a start after "off" turns both back on.
-    - Remote and presence suites: 64 tests OK. Full suite green (see 48).
+    - Remote and presence suites: 64 tests OK. Full suite: 1892 tests, 70 s; one timing race in `test_board`, fixed in (48).
   - Real path: Chutku restarted from the new code. `/api/remote` reads `enabled: true, control_allowed: true,
     running: true, url: https://buddy.tail473865.ts.net/`. `data/remote.json` was `control_allowed: false` before.
   - Note: `chutku.cli control stop` is the emergency stop and leaves Chutku paused on purpose. It was used for this

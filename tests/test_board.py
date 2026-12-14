@@ -93,7 +93,8 @@ class DispatcherTests(unittest.TestCase):
         saved = Path(board.get(self.base, task["id"])["result_path"]).read_text(encoding="utf-8")
         self.assertIn("PDFgear", saved)
         self.assertIn("https://b.example", saved)
-        self.assertTrue(any("best free pdf editor" in title for title, _ in self.notes))
+        # the note is sent just after the status is saved: wait for it too (it raced under a loaded parallel run)
+        self.assertTrue(wait_for(lambda: any("best free pdf editor" in title for title, _ in self.notes)))
 
     def test_fewer_than_two_sources_waits_for_review(self):
         task = board.add(self.base, "x", kind="research")

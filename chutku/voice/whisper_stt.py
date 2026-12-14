@@ -83,9 +83,15 @@ def _load_entry(entry):
         except ImportError as error:
             raise WhisperUnavailable("faster-whisper is not installed.") from error
         device = entry.get("device", "cpu")
-        model = WhisperModel(str(entry["path"]), device=device,
-                             compute_type=entry.get("compute_type", "int8" if device == "cpu" else "int8_float16"),
-                             cpu_threads=6, local_files_only=True)
+        try:
+            model = WhisperModel(str(entry["path"]), device=device,
+                                 compute_type=entry.get("compute_type", "int8" if device == "cpu" else "int8_float16"),
+                                 cpu_threads=6, local_files_only=True)
+        except (RuntimeError, MemoryError, OSError) as error:
+            # 2026-12-14: "mkl_malloc: failed to allocate memory" (Windows out of commit memory: a fixed 4 GB
+            # pagefile) escaped as a RuntimeError, so the voice request failed instead of using Windows dictation.
+            raise WhisperUnavailable(f"Whisper could not load ({type(error).__name__}: {error}); Windows may be "
+                                     "out of memory (pagefile)."[:240]) from error
         _loaded.update(key=key, model=model)
         return model, entry
 
@@ -139,7 +145,8 @@ def prompt_echo(text, prompt):
     return len(used) >= 2
 
 
-def transcribe_pcm(pcm: bytes, *, sample_rate=16000, base: Path = PROJECT_ROOT, language=None, prompt=HINGLISH_PROMPT):
+def transcribe_pcm(pcm: bytes, *, sample_rate=16000, base: Path = PROJECT_ROOT, language=None, prompt=HINGLISH_PROMPT,
+                   beam_size=1):
     """Transcribe mono int16 PCM. Returns text, language and a 0..1 confidence."""
     import numpy as np
     model, entry = _load(base)
@@ -154,7 +161,7 @@ def transcribe_pcm(pcm: bytes, *, sample_rate=16000, base: Path = PROJECT_ROOT, 
     # which made text out of noise (owner report 2026-10-04).
     def decode(model):
         segments, info = model.transcribe(
-            audio, language=language, task="transcribe", beam_size=1, vad_filter=True, temperature=0.0,
+            audio, language=language, task="transcribe", beam_size=beam_size, vad_filter=True, temperature=0.0,
             initial_prompt=prompt, condition_on_previous_text=False, without_timestamps=True)
         return list(segments), info
     try:

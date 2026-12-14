@@ -9,9 +9,10 @@ import threading
 # Phase 4 (2026-10-29): Gemini Live becomes opt-in ("conversation" False; it claimed things it had not done), the
 # hotkey uses the local voice loop, the brain is free-cloud-first, ignored room speech is not stored unless a 24 h
 # debug window is open (heard_ambient_until), and command speech-to-text may let Whisper pick English or Hindi.
+# 2026-12-14 (rescue): English or Hindi is the default: "en" wrote the owner's Hindi/Hinglish as English words.
 DEFAULTS = {"handsfree_mode": "owner", "wake_word": False, "conversation": False, "browser": "brave", "heard_log": True,
             "offline_mode": False, "earned_autonomy_relax": False, "voice_lock": False, "voice_lock_threshold": 0.55,
-            "timeline": False, "timeline_private": [], "voice_engine": "kokoro", "stt_language": "en",
+            "timeline": False, "timeline_private": [], "voice_engine": "kokoro", "stt_language": "en|hi",
             "heard_ambient_until": 0.0, "brain": "cloud_first", "follow_up_seconds": 8.0, "presence_overlay": True,
             "media_folders": [], "evolve_push": False, "reply_style": "normal"}
 # W2: a new installed app starts safer and with the user's own browser. A git checkout (the owner's PC, the tests)

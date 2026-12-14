@@ -135,9 +135,6 @@ class IntegrityTests(unittest.TestCase):
                 whisper_stt._load(base)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class PhraseScoringTests(unittest.TestCase):
     def test_case_and_punctuation_are_not_speech_errors_but_words_are(self):
@@ -173,3 +170,24 @@ class VadEndpointingTests(unittest.TestCase):
                 recognition._validate_listen(bad)
         recognition._validate_listen({"wait_seconds": 8})
         recognition._validate_listen({})
+
+
+class OutOfMemoryTests(unittest.TestCase):
+    def test_a_model_that_cannot_load_is_unavailable_so_voice_falls_back(self):
+        # live 2026-12-14: "mkl_malloc: failed to allocate memory" escaped as RuntimeError and broke the voice request
+        import sys
+        entry = {"path": Path("models/faster-whisper-small"), "directory_sha256": "x"}
+        fake = types.ModuleType("faster_whisper")
+
+        def no_memory(*args, **kwargs):
+            raise RuntimeError("mkl_malloc: failed to allocate memory")
+        fake.WhisperModel = no_memory
+        with patch.dict(sys.modules, {"faster_whisper": fake}), \
+                patch("chutku.brain_service.directory_digest", return_value="x"), \
+                patch.dict(whisper_stt._loaded, {"key": None, "model": None}):
+            with self.assertRaisesRegex(whisper_stt.WhisperUnavailable, "out of memory"):
+                whisper_stt._load_entry(entry)
+
+
+if __name__ == "__main__":
+    unittest.main()

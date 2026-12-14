@@ -299,6 +299,6 @@ After each slice: status entry, commit, push, and one short report to the owner 
 - [ ] 0.6 ledger UNKNOWN: NOT DONE on purpose (owner 2026-10-08: unverifiable results must not add asks) (45)
 - [x] Slice 1 hotkey + hangs (46); open: 10 live presses with the owner, 24 h without a hang dump
 - [x] Slice 4 phone remote always on (47); open: the owner's phone connects after a restart
-- [ ] Slice 2 offline voice
+- [x] Slice 2 offline voice (48); open: pagefile (owner), Kokoro Hinglish phonemes, Whisper model size
 - [ ] Slice 3 Live honesty/noise
 - [ ] Slice 5 decisions/automations

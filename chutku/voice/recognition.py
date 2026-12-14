@@ -247,7 +247,8 @@ def transcribe(captured):
         if isinstance(captured.get("pcm"), (bytes, bytearray)):
             try:
                 from chutku.voice.whisper_stt import WhisperUnavailable, transcribe_pcm
-                heard = transcribe_pcm(bytes(captured["pcm"]), language=command_language())
+                # beam 5 for a command (accuracy; one short utterance); the always-on wake path keeps beam 1
+                heard = transcribe_pcm(bytes(captured["pcm"]), language=command_language(), beam_size=5)
                 heard["activity"] = activity
                 return heard
             except WhisperUnavailable:

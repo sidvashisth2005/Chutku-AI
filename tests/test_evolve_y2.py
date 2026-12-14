@@ -54,6 +54,8 @@ class EvolveTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.base = Path(self.temp.name) / "state"
         (self.base / "data").mkdir(parents=True)
+        from chutku.core.preferences import Preferences
+        Preferences(self.base).update({"stt_language": "en"})   # an older install: English only (the default is en|hi)
         self.runtimes = []
 
     def tearDown(self):
