@@ -161,7 +161,7 @@ class PreferencesTests(unittest.TestCase):
             self.assertEqual(prefs.load(), {"handsfree_mode": "owner", "wake_word": False, "conversation": False, "browser": "brave",
                                         "heard_log": True, "offline_mode": False, "earned_autonomy_relax": False,
                                         "voice_lock": False, "voice_lock_threshold": 0.55, "timeline": False,
-                                        "timeline_private": [], "voice_engine": "kokoro", "stt_language": "en",
+                                        "timeline_private": [], "voice_engine": "kokoro", "stt_language": "en|hi",
                                         "heard_ambient_until": 0.0, "brain": "cloud_first", "follow_up_seconds": 8.0,
                                         "presence_overlay": True, "media_folders": [], "evolve_push": False,
                                         "reply_style": "normal"})
@@ -174,7 +174,7 @@ class PreferencesTests(unittest.TestCase):
                                                               "conversation": False, "browser": "edge", "heard_log": True,
                                                               "offline_mode": False, "earned_autonomy_relax": False,
                                                               "voice_lock": False, "voice_lock_threshold": 0.55, "timeline": False,
-                                        "timeline_private": [], "voice_engine": "kokoro", "stt_language": "en",
+                                        "timeline_private": [], "voice_engine": "kokoro", "stt_language": "en|hi",
                                         "heard_ambient_until": 0.0, "brain": "cloud_first", "follow_up_seconds": 8.0,
                                         "presence_overlay": True, "media_folders": [], "evolve_push": False,
                                         "reply_style": "normal"})

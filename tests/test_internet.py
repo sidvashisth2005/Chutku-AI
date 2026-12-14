@@ -63,7 +63,8 @@ class InternetTests(unittest.TestCase):
 
         def offline(url, **_):
             raise OSError("offline")
-        with patch.object(internet, "fetch", offline):   # offline: say so (2026-11-11), never "which city?"
+        with patch.object(internet, "fetch", offline), \
+                patch("chutku.online.internet_up", return_value=False):   # offline: say so, never "which city?"
             result = self.runtime.run("web.weather", {})
         self.assertEqual(str(result["state"]), "FAILED")
         self.assertIn("No internet", result["output"]["error"])
@@ -100,6 +101,29 @@ class InternetTests(unittest.TestCase):
         self.assertEqual(str(self.runtime.run("web.news", {})["state"]), "DENIED")
         self.assertTrue({"web.read", "web.results", "web.news"} <= TAINTING_TOOLS)
         self.assertTrue(self.runtime.registry.get("web.read").network_egress)
+
+
+class WeatherPlaceTests(unittest.TestCase):
+    """2026-12-14: the weather city came from IP geolocation (a different city every day), and "Guna" was Gunan, China."""
+
+    def test_the_same_name_in_india_wins(self):
+        results = [{"name": "Gunan", "country_code": "CN"}, {"name": "Guna", "country_code": "IN"},
+                   {"name": "Guna", "country_code": "ET"}]
+        self.assertEqual(internet._best_place(results, "guna")["country_code"], "IN")
+        self.assertEqual(internet._best_place([{"name": "Paris", "country_code": "FR"}], "Paris")["country_code"], "FR")
+        self.assertIsNone(internet._best_place([], "x"))
+
+    def test_a_blocked_location_service_is_not_called_no_internet(self):
+        with tempfile.TemporaryDirectory() as temp, create_runtime(Path(temp)) as runtime:
+            runtime.capability_grants.grant("internet.read")
+            with patch.object(internet, "fetch", side_effect=OSError("HTTP 429")), \
+                    patch("chutku.online.internet_up", return_value=True):
+                result = runtime.run("web.weather", {})
+            self.assertIn("location service", result["output"]["error"])
+            with patch.object(internet, "fetch", side_effect=OSError("offline")), \
+                    patch("chutku.online.internet_up", return_value=False):
+                result = runtime.run("web.weather", {})
+            self.assertIn("No internet", result["output"]["error"])
 
 
 if __name__ == "__main__":

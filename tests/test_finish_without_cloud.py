@@ -132,7 +132,8 @@ class FinishWithoutCloudTests(unittest.TestCase):
         from unittest.mock import patch
         from chutku.tools import internet
         context = SimpleNamespace(memory=None)
-        with patch.object(internet, "fetch", side_effect=OSError("no route")):
+        with patch.object(internet, "fetch", side_effect=OSError("no route")), \
+                patch("chutku.online.internet_up", return_value=False):
             result = internet._weather({}, context)
         self.assertIn("No internet", result.output["error"])
         self.assertNotIn("Which city", result.output["error"])

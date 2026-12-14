@@ -301,4 +301,39 @@ After each slice: status entry, commit, push, and one short report to the owner 
 - [x] Slice 4 phone remote always on (47); open: the owner's phone connects after a restart
 - [x] Slice 2 offline voice (48); open: pagefile (owner), Kokoro Hinglish phonemes, Whisper model size
 - [ ] Slice 3 Live honesty/noise
-- [ ] Slice 5 decisions/automations
+- [ ] Slice 5 decisions/automations: weather done (49); the rest is below
+
+## Remaining work (written 2026-12-14 when the owner asked to ship what is done; do these in this order)
+
+1. **Slice 5: decisions and automations** (the owner asked for this before voice):
+   - Whole request consumed: in `quick_intents._quick_proposal`, after resolving an app, leftover content words send
+     the request to the planner. "open 'KitKat' chat inside 'Locked' whatsapp chats" ran `apps.launch` with status
+     done. Router snapshot over `chutku/apps/tasks.jsonl`; review every change.
+   - Planner sees the right tools:
+     - Move clarify -> retry once with the full catalog from `LocalAgentPlanner` (agent_loop ~781) into
+       `AgentSession._propose`.
+     - The core menu always lists `reminder.*`, `task.*`, `web.weather/news`. Add `alarm/timer/dilana/yaad` aliases.
+     - Check Groq model `qwen/qwen3.8-27b` (providers.py:27) against Groq's `/models`.
+   - Desktop: `paths.user_folder(name)` on `paths._known_folder` (OneDrive Desktop). Use it in agent_loop ~1707,
+     quick_intents ~1419, files_plus 159/190/240, know_me 51.
+   - Catch-up automations wait for `online.internet_up()` (max 2 min) and retry once; a scheduled job waiting for
+     an approval shows a card.
+   - `apps.launch` verifier checks the app's executable (everyday 516/620, apps_extra 1195, like windows_apps 321).
+   - No invented URLs in `web.open` (validate_proposal ~308).
+   - WhatsApp: "X from the screen" -> current chat; emoji check reads the text; `message.open_view archived|locked`.
+   - Nudge-only planning rounds don't count; screen goals get LONG_LIMITS.
+   - `experience.record` skips plans that share no action word with the goal.
+2. **Slice 3: Live voice honesty** (code was drafted on 2026-12-14 but not applied):
+   - `live.py`: `_claims()` per sentence (a claim followed by a question still counts); `^done` in `_DONE_CLAIM`.
+   - `_asked_without_task()`: when the owner's words are an instant-router command and the model did not call
+     do_task that turn, start it (skip control words and haan/nahi).
+   - `heard.foreign`: Latin diacritics (tá, ñ, ã, ç) count as foreign.
+   - Voice list/cancel of automations ("automation", "roz wala"), and a real reply for cancel.
+   - Tests use the real lines: "Udayashri Udayashri", "Phone Control on karo feature", "Tá de aberto.".
+3. **Owner steps:**
+   - Pagefile set to System managed (offline voice cannot load until then).
+   - 10 Ctrl+Alt+Space presses.
+   - Phone connects after a restart.
+   - 24 h without a hang dump.
+4. Later: Kokoro Hinglish phonemes (Roman -> Devanagari), Whisper model size (after the pagefile fix), a new
+   installer release (`scripts/release_local.ps1`, owner's OK to publish).

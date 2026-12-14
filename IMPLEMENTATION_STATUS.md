@@ -22,6 +22,25 @@ Owner decisions are in `docs/DESIGN.md` §51.
 
 ## Delivered
 
+### 2026-12-14 (49): Rescue slice 5 (part 1): weather is for the owner's city; "no internet" only when it is true
+- Real logs: the morning brief's city came from IP geolocation and changed almost daily (Delhi, Mumbai, Itarsi,
+  Indore, Surat, Durg, Ichhawar, Rithi, Khalapur). On about half the days it said "No internet connection" when only
+  the location service (ipwho.is) had failed.
+- Owner decision: home city Guna. Saved as memory `city = Guna` (user_stated).
+- Found while doing it: the geocoder's first result for "Guna" is **Gunan, China**. `internet._best_place` now picks
+  the same name first, and an Indian place among those (Chutku is made for Indian users). Paris and Springfield
+  still resolve abroad. Results are requested 10 at a time.
+- A failed location lookup says "The location service did not answer ... say 'remember city = Guna'". "No internet"
+  is said only when `online.internet_up()` is false.
+- **Evidence:**
+  - `test_internet.WeatherPlaceTests`: an exact Indian match wins; a blocked location service is not "no internet";
+    real offline still is. Two older tests now pin `internet_up` to false.
+  - `test_handsfree` default `stt_language` is now `en|hi` (48).
+  - Full suite **1895 tests, 72 s, 0 failed**. `check_phrases.py` 193/193.
+  - Real path: `create_runtime(...).run("web.weather", {})` on this PC returns COMPLETED, "Guna, Madhya Pradesh,
+    India", 21.0 C, clear sky.
+- The rest of slice 5 and slice 3 are listed in docs/RESCUE_PLAN.md, "Remaining work".
+
 ### 2026-12-14 (48): Rescue slice 2: offline voice hears Hindi, the room is not transcribed all day, and Whisper failures fall back
 - Owner: "the offline voice model is also not so good". Owner decisions today: wake word off by default, speech-to-text
   English or Hindi.

@@ -317,6 +317,26 @@ _WEATHER_CODES = {0: "clear sky", 1: "mainly clear", 2: "partly cloudy", 3: "ove
                   95: "thunderstorm", 96: "thunderstorm with hail", 99: "severe thunderstorm with hail"}
 
 
+def _best_place(results, name):
+    """The place the owner means: the same name first, and in India among those (Chutku is made for Indian users).
+    2026-12-14: "Guna" came back as Gunan, China, because the first search result was taken."""
+    if not results:
+        return None
+    wanted = " ".join(str(name).casefold().split())
+    same = [r for r in results if " ".join(str(r.get("name", "")).casefold().split()) == wanted]
+    for group in (same, results):
+        indian = [r for r in group if r.get("country_code") == "IN"]
+        if indian:
+            return indian[0]
+    return (same or results)[0]
+
+
+def _geocode(name):
+    geo = json.loads(fetch("https://geocoding-api.open-meteo.com/v1/search?count=10&language=en&name="
+                           + urllib.parse.quote(name))[0])
+    return _best_place(geo.get("results") or [], name)
+
+
 def _weather(arguments, context):
     city = (arguments.get("city") or "").strip()
     if not city and context.memory is not None:
@@ -328,24 +348,25 @@ def _weather(arguments, context):
     if not city:   # 2026-11-10 "execute, don't interrogate": the approximate city of this connection, like weather apps
         try:
             city = str(json.loads(fetch("https://ipwho.is/?fields=city")[0]).get("city") or "").strip()
-        except OSError:
-            # live 2026-11-11 (offline): "please specify the city" was the wrong question; nothing can load
-            return ToolResult({"error": "No internet connection, so the weather cannot load right now."},
-                              Verification.FAIL)
+        except OSError as error:
+            # live 2026-11-11 (offline): "please specify the city" was the wrong question; nothing can load.
+            # 2026-12-14: a blocked or busy location service is not "no internet": say which it was.
+            from chutku.online import internet_up
+            if not internet_up():
+                return ToolResult({"error": "No internet connection, so the weather cannot load right now."},
+                                  Verification.FAIL)
+            return ToolResult({"error": f"The location service did not answer ({error}). Say your city once: "
+                                        "'remember city = Guna'."[:200]}, Verification.FAIL)
         except (ValueError, TypeError):
             city = ""
     if not city:
         return ToolResult({"error": "Which city? Say it, or save it once: 'remember city = Delhi'."}, Verification.FAIL)
     try:
-        geo = json.loads(fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name="
-                               + urllib.parse.quote(city))[0])
-        place = (geo.get("results") or [None])[0]
+        place = _geocode(city)
         words = city.split()
         while place is None and len(words) > 1:  # "Delhi right" -> "Delhi"
             words = words[:-1]
-            geo = json.loads(fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name="
-                                   + urllib.parse.quote(" ".join(words)))[0])
-            place = (geo.get("results") or [None])[0]
+            place = _geocode(" ".join(words))
         if place is None:
             return ToolResult({"error": f"Could not find a place called {city}."}, Verification.FAIL)
         forecast = json.loads(fetch(
