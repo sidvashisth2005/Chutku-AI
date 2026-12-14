@@ -60,7 +60,8 @@ def media_roots(base=None, extra=()):
         if key not in seen and root.is_dir():
             seen.add(key)
             out.append(root)
-    return out
+    # A folder inside another root is walked with it already (Downloads\Telegram Desktop was walked twice).
+    return [root for root in out if not any(other != root and root.is_relative_to(other) for other in out)]
 
 
 _EPISODE = [re.compile(r"\b[sS](\d{1,2})\s*[eE](\d{1,3})\b"),                 # S01E05
@@ -372,8 +373,13 @@ def summary(data):
             "refreshed": data.get("refreshed")}
 
 
-def watch(base, stop, every=6 * 3600):
-    """Background refresh: at start-up and every 6 hours."""
+def watch(base, stop, every=6 * 3600, startup_delay=600):
+    """Background refresh every 6 hours. Not during start-up (2026-12-14: its folder walk ran beside the model and
+    voice warm-ups, and the hang dumps caught it there): the first refresh waits `startup_delay`, or until the saved
+    profile is 6 hours old."""
+    last = float(load(base).get("refreshed") or 0)
+    if stop.wait(max(startup_delay, every - (time.time() - last))):
+        return
     while True:
         try:
             refresh(base)

@@ -91,9 +91,14 @@ class HotkeyListener(threading.Thread):
     SCREEN_HOTKEY = ("Ctrl+Alt+S", 0x2 | 0x1, 0x53)   # W5: ask about what is on screen
     KILL_HOTKEY = ("Ctrl+Alt+Shift+P", 0x2 | 0x1 | 0x4, 0x50)   # W6: end phone control at once, at the laptop
 
-    def __init__(self, on_press, on_mute=None, on_screen=None, on_kill=None):
+    RETRY_SECONDS = 30.0   # Ctrl+Alt+Space taken (often the old core still exiting after a restart): try again
+
+    def __init__(self, on_press, on_mute=None, on_screen=None, on_kill=None, on_failed=None):
         super().__init__(name="chutku-ptt-hotkey", daemon=True)
         self.on_press = on_press
+        self.on_failed = on_failed   # called once with the Windows error when Ctrl+Alt+Space cannot be registered
+        self.error = None
+        self.stopping = threading.Event()
         self.on_screen = on_screen
         self.screen_registered = False
         self.on_kill = on_kill
@@ -114,9 +119,21 @@ class HotkeyListener(threading.Thread):
         user.RegisterHotKey.argtypes = [w.HWND, ctypes.c_int, w.UINT, w.UINT]
         user.GetMessageW.argtypes = [ctypes.POINTER(w.MSG), w.HWND, w.UINT, w.UINT]
         self.thread_id = kernel.GetCurrentThreadId()
-        if not user.RegisterHotKey(None, 7, _MOD_CONTROL | _MOD_ALT | _MOD_NOREPEAT, _VK_SPACE):
+        # 2026-12-14: a failed registration used to end this thread silently: the owner pressed Ctrl+Alt+Space and
+        # nothing happened, with no message anywhere. Now it is reported once and retried until it works.
+        while not user.RegisterHotKey(None, 7, _MOD_CONTROL | _MOD_ALT | _MOD_NOREPEAT, _VK_SPACE):
+            first = not self.failed.is_set()
+            self.error = f"Ctrl+Alt+Space could not be registered (Windows error {ctypes.get_last_error()})"
             self.failed.set()
-            return
+            if first and self.on_failed is not None:
+                try:
+                    self.on_failed(self.error)
+                except Exception:
+                    pass
+            if self.stopping.wait(self.RETRY_SECONDS):
+                return
+        self.failed.clear()
+        self.error = None
         self.registered.set()
         if self.on_mute is not None:
             for name, modifiers, key in MUTE_HOTKEYS:
@@ -150,6 +167,7 @@ class HotkeyListener(threading.Thread):
                 user.UnregisterHotKey(None, 10)
 
     def stop(self):
+        self.stopping.set()
         if self.thread_id:
             ctypes.WinDLL("user32").PostThreadMessageW(self.thread_id, _WM_QUIT, 0, 0)
 

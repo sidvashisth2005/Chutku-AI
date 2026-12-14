@@ -207,7 +207,7 @@ class DashboardServer(DashboardWork, DashboardPresence, DashboardVoice, Threadin
     def service_actions(self):
         self.loop_tick = awake_clock()   # the HTTP loop is alive; the heartbeat thread reports it to the guard
 
-    # The guard kills a core that is silent for 5 s. Beats used to come from this HTTP loop, so a few seconds of
+    # The guard kills a core that is silent for 20 s (5 s until 2026-12-14). Beats used to come from this HTTP loop, so a few seconds of
     # GIL-heavy speech work or Windows background throttling looked like a hang (2026-10-28). Beats now come from
     # their own thread and stop only when the loop has been stuck for LOOP_STALL seconds: a real hang still ends.
     FILLER_AFTER = 1.2   # seconds without an answer before a spoken "ek second" (W3)
@@ -224,6 +224,18 @@ class DashboardServer(DashboardWork, DashboardPresence, DashboardVoice, Threadin
                 # 64: event streams hold a worker up to 55 s each (page, HUD, phone)
                 self._pool = ThreadPoolExecutor(max_workers=64, thread_name_prefix="chutku-http")
         self._pool.submit(self.process_request_thread, request, client_address)
+
+    def prestart_workers(self, count=16):
+        """Start request threads once, before the owner's first request: the pool creates them lazily, and the HTTP
+        loop was still found waiting in Thread.start inside submit (hang dump 2026-12-13 20:46)."""
+        from concurrent.futures import ThreadPoolExecutor
+        with self.queue_lock:
+            if getattr(self, "_pool", None) is None:
+                self._pool = ThreadPoolExecutor(max_workers=64, thread_name_prefix="chutku-http")
+        gate = threading.Event()
+        for _ in range(count):   # each task holds its thread until all are submitted, so each submit adds a thread
+            self._pool.submit(gate.wait, 2.0)
+        gate.set()
 
     def server_close(self):
         self.closing.set()   # ends the heartbeat and healing threads
@@ -795,8 +807,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.end_headers()
         try:
             self.wfile.write(data)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass   # the poller gave up first (WinError 10053): 724 tracebacks were formatted under the log lock
 
     def _host_ok(self) -> bool:
         return self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
@@ -1536,7 +1548,10 @@ def serve(port: int = 8765, open_browser: bool = False, *, base=PROJECT_ROOT, he
                              daemon=True).start()
             threading.Thread(target=_warm_app_list, name="chutku-apps-warm", daemon=True).start()
             from chutku.voice import tts
-            threading.Thread(target=tts.warm_up, name="chutku-tts-warm", daemon=True).start()   # neural voice ready
+            def warm_voice():   # 20 s in: not on top of the app list, OCR and model start-up (hang dumps, 2026-12)
+                time.sleep(20)
+                tts.warm_up()
+            threading.Thread(target=warm_voice, name="chutku-tts-warm", daemon=True).start()   # neural voice ready
             def night_shift_on():   # owner 2026-11-08: practice and learning every night, on by default
                 try:
                     from chutku import nightshift
@@ -1570,6 +1585,8 @@ def serve(port: int = 8765, open_browser: bool = False, *, base=PROJECT_ROOT, he
         print("Keep this terminal running. Press Ctrl+C to stop. Planning is local; Gemini is used only if you granted cloud.gemini.", flush=True)
         if open_browser:
             open_app_window(server.url)
+        server.loop_tick = awake_clock()   # start-up work above is not a hang: 3 of 10 dumps were start-up (2026-12)
+        server.prestart_workers()
         try:
             server.serve_forever(poll_interval=0.2)
         except KeyboardInterrupt:

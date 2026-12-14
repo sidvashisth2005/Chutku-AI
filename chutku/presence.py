@@ -198,7 +198,7 @@ class StateWatcher:
     def _fetch(self):
         import urllib.request
         request = urllib.request.Request(self.url, headers={"X-Chutku-Token": self.token, "Origin": self.origin})
-        with urllib.request.urlopen(request, timeout=2) as response:
+        with urllib.request.urlopen(request, timeout=5) as response:   # 2 s gave up mid-reply: 724 aborted replies
             return json.loads(response.read())
 
     def step(self, now):
@@ -225,7 +225,7 @@ class StateWatcher:
         while True:
             try:
                 self.step(time.monotonic())
-                time.sleep(0.3)
+                time.sleep(0.75)   # peek/expand only: 0.3 s added ~3 polls a second to the core for no visible gain
             except Exception:   # Chutku restarting: try again shortly
                 time.sleep(2)
 

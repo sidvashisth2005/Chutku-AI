@@ -479,7 +479,8 @@ class Gateway:
             except Exception as error:   # 2026-11-08 review: any other error (a locked telegram.json) ended the
                 # thread for good while the card still said "connected"; now it is shown, and polling retries
                 if isinstance(error, TelegramError):
-                    log.warning("telegram poll: %s", error)   # never the token: errors carry no URL
+                    if str(error) != self.last_error:   # once per new problem: offline it filled the log (~1,100 lines)
+                        log.warning("telegram poll: %s", error)   # never the token: errors carry no URL
                     self.last_error = str(error)
                 else:
                     log.exception("telegram poll failed")

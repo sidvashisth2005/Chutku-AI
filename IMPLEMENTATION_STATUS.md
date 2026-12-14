@@ -22,6 +22,60 @@ Owner decisions are in `docs/DESIGN.md` §51.
 
 ## Delivered
 
+### 2026-12-14 (46): Rescue slice 1: Ctrl+Alt+Space always answers; fewer self-made stalls
+- Owner: "neither hot keys respond properly", plus 10 hang dumps in 7 days.
+- **Hotkey.** A failed `RegisterHotKey` used to end the listener thread silently. Often the old core was still exiting
+  after a guard restart; the key could also be held by another app. Now the failure is logged, the owner gets one
+  Windows notification, and registration is retried every 30 s until it works. `handsfree_status` reports
+  `hotkey_error`.
+- **Press path.** Offline, every press spoke "internet nahi mil raha, isliye abhi local mode mein..." before it
+  listened. That sentence is now said once per reason per run.
+  - `online.reachable` resolves DNS with a time limit. Before, every press could wait on an unbounded lookup.
+  - An "offline" result is cached for 5 s, not 30 s, so a blip at boot no longer sends 30 s of requests to the slow
+    local model (one took 170 s).
+  - New `online.internet_up()`: internet in general, apart from Gemini's endpoint.
+- **Presence polling.** Each poll built a new `ActionControl`, and `Path.resolve()` ran 3-10 times a second. HTTP
+  workers were caught in it in the hang dump of 2026-12-13 20:46. Now there is one per server, and `hud_video` is
+  re-read only when its file changes.
+  - The presence watcher polls every 0.75 s, not 0.3 s, with a 5 s timeout (2 s gave up mid-reply). The page polls
+    every 1 s when idle, not 0.4 s.
+  - `_reply` treats `ConnectionAbortedError` (WinError 10053) like a reset. The log had 724 full tracebacks,
+    formatted under the logging lock.
+- **Hang detector and guard.**
+  - `loop_tick` is reset just before `serve_forever`: 3 of the 10 dumps were start-up work, not hangs.
+  - 16 request threads are started once at start-up: the HTTP loop was found waiting in `Thread.start` inside
+    `submit`.
+  - The guard's heartbeat timeout is now 20 s, up from 5 s. The heartbeat has its own thread, so 5 s of silence meant
+    the whole process was starved; real stalls on this laptop were 8-22 s, and each kill restarted Chutku paused.
+- **Start-up load spread out.**
+  - Kokoro warms up 20 s after start.
+  - `know_me` waits 10 minutes, or until its profile is 6 hours old, before walking media folders. It no longer walks
+    `Downloads\Telegram Desktop` twice.
+  - The instant router is warmed (from entry 45).
+  - Whisper keeps its full hash check at start (the integrity boundary). It is preloaded only when the wake word or
+    offline mode is on.
+- Telegram logs a poll failure once per new problem: offline it wrote ~1,100 identical warnings.
+- **Found, not fixable in code: this PC runs out of commit memory.**
+  - The pagefile is set by hand to a fixed 4 GB: 23.7 GB RAM, 27.7 GB commit limit, **1.6 GB commit free** with
+    Brave (29 processes, 3.9 GB), VS Code (3.3 GB), Edge, ChatGPT, Java, MySQL and Chutku (1.1 GB) open.
+  - At this restart, Whisper failed with `mkl_malloc: failed to allocate memory`. 92 test modules failed the same way
+    when run with many threads ("OpenBLAS ... Memory allocation still failed").
+  - Owner step: in Windows, set the pagefile to "System managed" (or 16 GB). That is a system setting needing admin,
+    so it was left to him.
+- **Evidence:**
+  - `tests/test_rescue_hotkey.py` (7): a taken hotkey is reported once and retried until it works; stop ends the
+    retry wait; offline the reason is said once over 3 presses; the presence poll builds no new ActionControl; an
+    aborted poll is not an error; nested media roots are walked once; know_me does not scan at start-up.
+  - `test_offline` gains two tests: a 5 s offline cache, and a hung DNS lookup cut to 0.3 s.
+  - Full suite `scripts/test_fast.py`: 1890 tests, ~75 s, 0 failed.
+  - Real path: Chutku restarted from the new code (`pythonw -m chutku.guard`). `/api/agent/latest` shows
+    `hotkey_active: true, hotkey_error: null`. 20 `/api/presence` calls: median 17 ms, max 30 ms. No new `hang-*.txt`
+    since the restart.
+- **Still to prove (needs the owner at the PC, or time):**
+  - Ctrl+Alt+Space pressed 10 times, each beeping in under 1 s. It starts an audible conversation, so it was not run
+    without him.
+  - 24 h with no new hang dump.
+
 ### 2026-12-14 (45): Rescue slice 0: the checks tell the truth, and run in 75 s instead of 9.5 min
 - Owner: "it's not been working properly for a long time ... improve the rechecking mechanism properly and fasten it".
   The rescue plan (all audits, owner decisions, slices 0-5) is [docs/RESCUE_PLAN.md](docs/RESCUE_PLAN.md).

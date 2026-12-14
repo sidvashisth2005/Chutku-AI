@@ -294,7 +294,7 @@ async function poll(){
   catch{ state = {...state, phase:"error", mood:"sorry", message:"Chutku is not running."}; render(); }
   // the window not showing (bar or full, Y1) polls once a second; the one on screen stays live
   // a window not on screen rests (1 s); the Python StateWatcher decides when it appears
-  setTimeout(poll, document.hidden ? 1000 : state.phase==="idle" || state.phase==="paused" ? 400 : 100);
+  setTimeout(poll, document.hidden ? 1500 : state.phase==="idle" || state.phase==="paused" ? 1000 : 100);   // idle: 1 s (2026-12-14: ~10 polls/s with the watcher)
 }
 async function decide(approve){
   if(!state.session_id) return;

@@ -115,10 +115,25 @@ class GpuShareTests(unittest.TestCase):
 class OnlineCheckTests(unittest.TestCase):
     def test_unreachable_host_is_reported_offline_and_cached(self):
         online.forget()
-        with patch("socket.create_connection", side_effect=OSError("no route")) as connect:
+        with patch.object(online, "_resolve", return_value=[]) as resolve:
             self.assertFalse(online.reachable("example.invalid", now=100.0))
-            self.assertFalse(online.reachable("example.invalid", now=110.0))
-        self.assertEqual(connect.call_count, 1)
+            self.assertFalse(online.reachable("example.invalid", now=103.0))   # cached for a few seconds
+            self.assertEqual(resolve.call_count, 1)
+            # ... but only OFFLINE_TTL_SECONDS: a blip at boot must not route 30 s of requests to the local model
+            self.assertFalse(online.reachable("example.invalid", now=100.0 + online.OFFLINE_TTL_SECONDS + 0.1))
+            self.assertEqual(resolve.call_count, 2)
+        online.forget()
+
+    def test_a_dns_lookup_that_hangs_is_cut_short(self):
+        import threading
+        import time
+        online.forget()
+        release = threading.Event()
+        with patch("socket.getaddrinfo", side_effect=lambda *a, **k: release.wait(5) and []):
+            started = time.monotonic()
+            self.assertFalse(online.reachable("slow-dns.invalid", timeout=0.3))
+            self.assertLess(time.monotonic() - started, 1.5)   # every Ctrl+Alt+Space used to wait for this
+        release.set()
         online.forget()
 
 

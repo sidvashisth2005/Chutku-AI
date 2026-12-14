@@ -63,8 +63,12 @@ class DashboardVoice:
         mic.set_muted(False)   # calling Chutku means "listen to me now"
         if conversation and self.start_live(command):
             return
-        if conversation and getattr(self, "live_error", None) and self.voice_replies:
+        if conversation and getattr(self, "live_error", None) and self.voice_replies \
+                and self.live_error not in self.__dict__.setdefault("live_errors_said", set()):
             # 2026-10-31: Gemini Live silently failed (key rejected) and the owner only noticed "the voice changed".
+            # Said once per reason, not on every press: offline, each Ctrl+Alt+Space spoke this full sentence before
+            # it listened (2026-12-14), which felt like the hotkey did nothing for 3-6 s.
+            self.live_errors_said.add(self.live_error)
             self._speak(f"{self.live_error}, isliye abhi local mode mein sun rahi hoon.")
         if self.action_lock.locked() and not command:
             self._hud_show()  # show what is running now
@@ -320,8 +324,17 @@ class DashboardVoice:
 
     def start_handsfree(self):
         from chutku.voice.handsfree import HotkeyListener
+        def hotkey_failed(error):
+            _log().warning("%s; retrying every %.0f s", error, HotkeyListener.RETRY_SECONDS)
+            try:
+                from chutku.health import notify
+                notify("Chutku: Ctrl+Alt+Space kaam nahi kar raha",
+                       "Koi aur app ya purana Chutku ye key pakde hue hai. Main har 30 second phir try karungi; tab "
+                       "tak tray icon ya presence button se bolo.")
+            except Exception:
+                pass
         self.hotkey = HotkeyListener(lambda: self.handsfree_request(), on_mute=self.toggle_mute,
-                                     on_screen=self.screen_copilot, on_kill=self.remote_kill)
+                                     on_screen=self.screen_copilot, on_kill=self.remote_kill, on_failed=hotkey_failed)
         self.hotkey.start()
         self.hotkey.registered.wait(2)
         prefs = self.preferences.load()
@@ -357,6 +370,7 @@ class DashboardVoice:
         prefs = self.preferences.load()
         wake = self.wake
         return {"hotkey": "Ctrl+Alt+Space", "hotkey_active": bool(self.hotkey and self.hotkey.registered.is_set()),
+                "hotkey_error": getattr(self.hotkey, "error", None) if self.hotkey else None,
                 "handsfree_mode": prefs["handsfree_mode"], "wake_word": prefs["wake_word"], "browser": prefs["browser"],
                 "offline_mode": prefs.get("offline_mode", False), "brain": prefs.get("brain", "cloud_first"),
                 "mic_muted": __import__("chutku.voice.mic", fromlist=["muted"]).muted(),

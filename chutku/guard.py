@@ -162,7 +162,7 @@ def _same_boot(marker):
 
 
 def _supervise(base=PROJECT_ROOT, port=8765, open_browser=False, *, child_target=dashboard_child,
-              heartbeat_timeout=5.0, action_timeout=120.0, startup_timeout=20.0, hotkey=True,
+              heartbeat_timeout=20.0, action_timeout=120.0, startup_timeout=20.0, hotkey=True,
               clock=time.monotonic, suspend_gap=2.0, resume_grace=20.0, startup_grace=0.0):
     base = Path(base)
     directory = base / "data"

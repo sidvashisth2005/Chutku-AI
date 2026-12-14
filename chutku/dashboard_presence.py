@@ -25,11 +25,32 @@ def _end_process_tree(process):
 class DashboardPresence:
     """Methods of DashboardServer, kept here to keep dashboard.py short."""
 
+    def _action_control(self):
+        """One ActionControl for every poll: building one ran Path.resolve() 3-10 times a second, and HTTP workers
+        were found stuck there in the hang dumps (2026-12-13)."""
+        control = self.__dict__.get("_presence_control")
+        if control is None:
+            control = self._presence_control = ActionControl(self.base)
+        return control
+
     def hud_video(self):
         """X13: the YouTube video playing in Chutku's own window (youtube.play_here), for at most 4 hours."""
         from chutku.tools.internet import hud_video_file
+        file = hud_video_file(self.base)
         try:
-            video = json.loads(hud_video_file(self.base).read_text(encoding="utf-8"))
+            stamp = file.stat().st_mtime_ns
+        except OSError:
+            return None
+        cached = self.__dict__.get("_hud_video_cache")
+        if cached is not None and cached[0] == stamp:   # read only when the file changed, not on every poll
+            video = cached[1]
+        else:
+            try:
+                video = json.loads(file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return None
+            self._hud_video_cache = (stamp, video)
+        try:
             if time.time() - float(video["at"]) < 4 * 3600 and re.fullmatch(r"[\w-]{11}", video["id"]):
                 return {"id": video["id"], "title": str(video.get("title", ""))[:150]}
         except (OSError, ValueError, KeyError, TypeError):
@@ -90,7 +111,7 @@ class DashboardPresence:
         if session is not None and session.get("suspicious"):
             state["message"] = "⚠ What I read tried to give me instructions: every change waits for your OK."
         state["level"] = LEVEL["rms"] if time.monotonic() - LEVEL["at"] < 0.3 else 0.0
-        state["paused"] = ActionControl(self.base).paused
+        state["paused"] = self._action_control().paused
         from chutku.voice import mic
         state["mic_muted"] = mic.muted()
         live = self.live
